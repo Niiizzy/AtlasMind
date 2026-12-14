@@ -1,17 +1,59 @@
 import React from 'react';
-import { Button, Heading, Lozenge, SectionMessage, Spinner, Stack, Text } from '@forge/react';
+import { Button, Heading, Label, Lozenge, SectionMessage, Spinner, Stack, Strong, Text, TextArea, Textfield } from '@forge/react';
+import { useState } from 'react';
 import { BriefingSection } from './BriefingSection.jsx';
 import { useIssueIntelligence } from './use-issue-intelligence.js';
 
 const SECTION_EMPTY_MESSAGES = {
   relatedWork: 'No linked Jira work was found for this issue.',
-  historicalDecisions: 'Historical decision discovery is not available in this Jira-only briefing.',
+  historicalDecisions: 'No accepted, rejected, or superseded decisions are associated with this issue or project.',
   risks: 'No risk signals are available from this issue context.',
   evidence: 'No Jira evidence references were returned.',
 };
 
 export function IssueIntelligenceView({ compact = false }) {
-  const { issueKey, briefing, error, loading, refresh } = useIssueIntelligence();
+  const { issueKey, briefing, error, loading, refresh, captureDecision } = useIssueIntelligence();
+  const [decisionTitle, setDecisionTitle] = useState('');
+  const [decisionStatement, setDecisionStatement] = useState('');
+  const [reviewingDecision, setReviewingDecision] = useState(false);
+  const [savingDecision, setSavingDecision] = useState(false);
+  const [captureError, setCaptureError] = useState(null);
+  const [captureSuccess, setCaptureSuccess] = useState(null);
+  const [captureIdempotencyKey, setCaptureIdempotencyKey] = useState(null);
+
+  const reviewDecision = () => {
+    setCaptureError(null);
+    setCaptureSuccess(null);
+    setCaptureIdempotencyKey(globalThis.crypto.randomUUID());
+    setReviewingDecision(true);
+  };
+
+  const confirmDecision = async () => {
+    setSavingDecision(true);
+    setCaptureError(null);
+    try {
+      const result = await captureDecision({
+        title: decisionTitle,
+        statement: decisionStatement,
+        idempotencyKey: captureIdempotencyKey,
+      });
+      setCaptureSuccess(result);
+      setDecisionTitle('');
+      setDecisionStatement('');
+      setReviewingDecision(false);
+      setCaptureIdempotencyKey(null);
+    } catch (captureFailure) {
+      setCaptureError(captureFailure.message || 'AtlasMind could not save this decision. Try again.');
+    } finally {
+      setSavingDecision(false);
+    }
+  };
+
+  const cancelDecisionReview = () => {
+    setReviewingDecision(false);
+    setCaptureIdempotencyKey(null);
+    setCaptureError(null);
+  };
 
   if (loading && !briefing) {
     return (
@@ -47,8 +89,8 @@ export function IssueIntelligenceView({ compact = false }) {
       </Stack>
 
       {briefing.coverage?.isPartial && (
-        <SectionMessage appearance="information" title="Partial Jira context">
-          <Text>Only the first {briefing.coverage.relatedWorkLimit} linked work items are shown.</Text>
+        <SectionMessage appearance="information" title="Partial briefing coverage">
+          <Text>One or more search limits or source checks were incomplete; displayed results may not include all related information.</Text>
         </SectionMessage>
       )}
 
@@ -69,6 +111,65 @@ export function IssueIntelligenceView({ compact = false }) {
             items={briefing.historicalDecisions}
             emptyMessage={SECTION_EMPTY_MESSAGES.historicalDecisions}
           />
+          {!compact && (
+            <Stack space="space.100">
+              <Heading size="small">Capture a Decision</Heading>
+              <Text>Record a confirmed decision as accepted and link it to this Jira issue.</Text>
+              {!reviewingDecision ? (
+                <>
+                  <Label labelFor="decision-title">Decision title</Label>
+                  <Textfield
+                    id="decision-title"
+                    name="decision-title"
+                    value={decisionTitle}
+                    maxLength={300}
+                    isRequired
+                    onChange={(event) => setDecisionTitle(event.target.value)}
+                  />
+                  <Label labelFor="decision-statement">Decision</Label>
+                  <TextArea
+                    id="decision-statement"
+                    name="decision-statement"
+                    value={decisionStatement}
+                    maxLength={4000}
+                    minimumRows={3}
+                    isRequired
+                    onChange={(event) => setDecisionStatement(event.target.value)}
+                  />
+                  <Button
+                    appearance="primary"
+                    isDisabled={!decisionTitle.trim() || !decisionStatement.trim() || savingDecision}
+                    onClick={reviewDecision}
+                  >Review decision</Button>
+                </>
+              ) : (
+                <SectionMessage appearance="information" title="Confirm this accepted decision">
+                  <Stack space="space.100">
+                    <Text><Strong>Title:</Strong> {decisionTitle}</Text>
+                    <Text><Strong>Decision:</Strong> {decisionStatement}</Text>
+                    <Text>This will be associated with {briefing.issueContext.issueKey} and include a verified Jira issue reference.</Text>
+                    <Stack space="space.100">
+                      <Button appearance="primary" isDisabled={savingDecision} onClick={confirmDecision}>
+                        {savingDecision ? 'Saving decision…' : 'Confirm and save accepted decision'}
+                      </Button>
+                      <Button appearance="default" isDisabled={savingDecision} onClick={cancelDecisionReview}>Edit decision</Button>
+                    </Stack>
+                  </Stack>
+                </SectionMessage>
+              )}
+              {captureError && <SectionMessage appearance="error" title="Decision was not saved"><Text>{captureError}</Text></SectionMessage>}
+              {captureSuccess && (
+                <SectionMessage appearance="success" title="Decision saved">
+                  <Text>Accepted decision saved. The issue briefing is refreshing; it will appear in Historical Decisions once the search index reflects the association.</Text>
+                </SectionMessage>
+              )}
+            </Stack>
+          )}
+          {briefing.coverage?.historicalDecisions?.isPartial && (
+            <SectionMessage appearance="information" title="Historical Decisions are partial">
+              <Text>Some related decisions or their Jira evidence could not be verified or retrieved.</Text>
+            </SectionMessage>
+          )}
         </>
       )}
       <BriefingSection
@@ -111,7 +212,7 @@ export function IssueIntelligenceView({ compact = false }) {
       </Stack>
       {error && (
         <SectionMessage appearance="warning" title="Refresh did not complete">
-          <Text>{error}. The last loaded sample is still shown.</Text>
+          <Text>{error}. The last successfully loaded Jira briefing is still shown.</Text>
         </SectionMessage>
       )}
     </Stack>

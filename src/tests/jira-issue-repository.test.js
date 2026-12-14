@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { JiraIssueRepository, ISSUE_FIELDS } from '../adapters/jira/JiraIssueRepository.js';
+import { BRIEFING_LIMITS } from '../shared/briefing-limits.js';
 
 const issueResponse = {
   id: '204',
@@ -70,6 +71,35 @@ test('bounds related work and marks the briefing as partial when the limit is ex
   const result = await repository.getForIssue({ issueKey: 'IDENT-204' });
 
   assert.equal(result.relatedWork.length, 10);
+  assert.equal(result.coverage.isPartial, true);
+});
+
+test('caps Jira link traversal and reports partial coverage at the traversal boundary', async () => {
+  const oversized = structuredClone(issueResponse);
+  oversized.fields.issuelinks = Array.from(
+    { length: BRIEFING_LIMITS.jiraIssueLinksToInspect + 20 },
+    () => ({}),
+  );
+  const repository = makeRepository(async () => response(200, oversized));
+
+  const result = await repository.getForIssue({ issueKey: 'IDENT-204' });
+
+  assert.equal(result.relatedWork.length, 0);
+  assert.equal(result.coverage.issueLinkTraversalLimit, BRIEFING_LIMITS.jiraIssueLinksToInspect);
+  assert.equal(result.coverage.isPartial, true);
+});
+
+test('truncates oversized Jira summaries and reports partial coverage', async () => {
+  const oversized = structuredClone(issueResponse);
+  oversized.fields.summary = 's'.repeat(BRIEFING_LIMITS.textCharacters + 100);
+  oversized.fields.issuelinks[0].outwardIssue.fields.summary = 'r'.repeat(BRIEFING_LIMITS.textCharacters + 100);
+  const repository = makeRepository(async () => response(200, oversized));
+
+  const result = await repository.getForIssue({ issueKey: 'IDENT-204' });
+
+  assert.equal(result.issueContext.summary.length, BRIEFING_LIMITS.textCharacters);
+  assert.equal(result.relatedWork[0].summary.length, BRIEFING_LIMITS.textCharacters);
+  assert.ok(result.issueContext.summary.endsWith('…'));
   assert.equal(result.coverage.isPartial, true);
 });
 

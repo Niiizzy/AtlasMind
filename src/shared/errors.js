@@ -17,12 +17,32 @@ export function resolverError(error) {
     NOT_FOUND_OR_HIDDEN: 'This issue was not found or is not visible to you.',
     NOT_AUTHORIZED: 'You do not have permission to view this issue.',
     SOURCE_UNAVAILABLE: 'Jira could not provide issue intelligence right now. Try again shortly.',
+    CONFLICT: 'This decision changed since you opened it. Reload and try again.',
   };
 
-  return {
+  const response = {
     error: {
       code,
       message: messages[code] || 'AtlasMind could not load issue intelligence. Try again shortly.',
     },
   };
+
+  // Phase 2B: the `conflict` sibling is additive and present only for CONFLICT.
+  // Only whitelisted, non-sensitive fields are surfaced (no payload echo, no
+  // hidden-resource leakage). Existing consumers of `{ error: { code, message } }`
+  // keep working unchanged.
+  if (code === 'CONFLICT' && error?.conflict && typeof error.conflict === 'object') {
+    const { reason, decisionId, expectedVersion, actualVersion, serverStatus, updatedAt, correlationId } = error.conflict;
+    response.conflict = {
+      reason: typeof reason === 'string' ? reason : null,
+      decisionId: typeof decisionId === 'string' ? decisionId : null,
+      expectedVersion: Number.isInteger(expectedVersion) ? expectedVersion : null,
+      actualVersion: Number.isInteger(actualVersion) ? actualVersion : null,
+      serverStatus: typeof serverStatus === 'string' ? serverStatus : null,
+      updatedAt: typeof updatedAt === 'string' ? updatedAt : null,
+      correlationId: typeof correlationId === 'string' ? correlationId : null,
+    };
+  }
+
+  return response;
 }

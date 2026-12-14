@@ -6,6 +6,7 @@ import { EvidenceReference } from '../domain/models/EvidenceReference.js';
 import { ContextBriefing } from '../domain/models/ContextBriefing.js';
 import { RiskFinding } from '../domain/models/RiskFinding.js';
 import { Recommendation } from '../domain/models/Recommendation.js';
+import { BRIEFING_LIMITS } from '../shared/briefing-limits.js';
 
 test('IssueContext validates and retains the current Jira identity', () => {
   const context = new IssueContext({ issueKey: 'IDENT-204', projectKey: 'IDENT', projectName: 'Identity Modernization' });
@@ -44,5 +45,68 @@ test('ContextBriefing requires all user-facing sections', () => {
   assert.throws(() => new ContextBriefing({
     issueContext: new IssueContext({ issueKey: 'IDENT-204' }),
     relatedWork: [], historicalDecisions: [], risks: [], recommendations: [],
+  }), { code: 'INVALID_BRIEFING_DATA' });
+});
+
+test('ContextBriefing rejects response arrays and strings above the declared bounds', () => {
+  const issue = new IssueContext({ issueKey: 'IDENT-204' });
+  const common = {
+    issueContext: issue,
+    historicalDecisions: [],
+    risks: [],
+    recommendations: [],
+    evidence: [],
+  };
+  assert.throws(() => new ContextBriefing({
+    ...common,
+    relatedWork: Array.from({ length: BRIEFING_LIMITS.relatedWork + 1 }, (_, index) => ({ id: `I-${index}` })),
+  }), { code: 'INVALID_BRIEFING_DATA' });
+  assert.throws(() => new ContextBriefing({
+    ...common,
+    relatedWork: [],
+    issueContext: { ...issue, summary: 'x'.repeat(BRIEFING_LIMITS.textCharacters + 1) },
+  }), { code: 'INVALID_BRIEFING_DATA' });
+  assert.throws(() => new ContextBriefing({
+    ...common,
+    relatedWork: [],
+    recommendations: Array.from({ length: BRIEFING_LIMITS.recommendations + 1 }, (_, index) => ({ id: `REC-${index}` })),
+  }), { code: 'INVALID_BRIEFING_DATA' });
+  assert.throws(() => new ContextBriefing({
+    ...common,
+    relatedWork: [],
+    evidence: Array.from({ length: BRIEFING_LIMITS.evidenceReferences + 1 }, (_, index) => ({ id: `E-${index}` })),
+  }), { code: 'INVALID_BRIEFING_DATA' });
+});
+
+test('ContextBriefing rejects a serialized response above the byte budget', () => {
+  const makeEvidence = (index) => new EvidenceReference({
+    id: `E-${index}`,
+    label: 'L'.repeat(BRIEFING_LIMITS.textCharacters),
+    sourceUrl: `https://example.atlassian.net/${'p'.repeat(BRIEFING_LIMITS.evidenceUrlCharacters - 32)}`,
+    sourceType: 'S'.repeat(BRIEFING_LIMITS.textCharacters),
+    summary: 'M'.repeat(BRIEFING_LIMITS.textCharacters),
+    relationship: 'R'.repeat(BRIEFING_LIMITS.textCharacters),
+  });
+  const issue = new IssueContext({ issueKey: 'IDENT-204' });
+
+  assert.throws(() => new ContextBriefing({
+    issueContext: issue,
+    relatedWork: Array.from({ length: BRIEFING_LIMITS.relatedWork }, (_, index) => ({
+      id: `IDENT-${index}`,
+      title: 'T'.repeat(BRIEFING_LIMITS.textCharacters),
+      status: 'O'.repeat(BRIEFING_LIMITS.textCharacters),
+      relationship: 'B'.repeat(BRIEFING_LIMITS.textCharacters),
+      summary: 'U'.repeat(BRIEFING_LIMITS.textCharacters),
+      evidenceReferences: [makeEvidence(index)],
+    })),
+    historicalDecisions: [],
+    risks: [],
+    recommendations: Array.from({ length: BRIEFING_LIMITS.recommendations }, (_, index) => ({
+      id: `REC-${index}`,
+      title: 'T'.repeat(BRIEFING_LIMITS.textCharacters),
+      rationale: 'R'.repeat(BRIEFING_LIMITS.textCharacters),
+      evidenceReferences: Array.from({ length: BRIEFING_LIMITS.evidencePerRecommendation }, (_, evidenceIndex) => makeEvidence(index * 10 + evidenceIndex)),
+    })),
+    evidence: Array.from({ length: BRIEFING_LIMITS.evidenceReferences }, (_, index) => makeEvidence(index + 100)),
   }), { code: 'INVALID_BRIEFING_DATA' });
 });

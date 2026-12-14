@@ -1,11 +1,23 @@
 import { appError } from '../../shared/errors.js';
 import { EvidenceReference } from '../../domain/models/EvidenceReference.js';
 import { IssueContext } from '../../domain/models/IssueContext.js';
+import { BRIEFING_LIMITS, truncateBriefingText } from '../../shared/briefing-limits.js';
 
 const ISSUE_FIELDS = 'summary,status,issuetype,priority,project,issuelinks';
-const MAX_RELATED_WORK = 10;
+const MAX_RELATED_WORK = BRIEFING_LIMITS.relatedWork;
+const ISSUE_KEY_PATTERN = /^[A-Z][A-Z0-9_]{0,99}-\d{1,10}$/;
+
+function jiraText(value, field, maxCharacters = BRIEFING_LIMITS.textCharacters) {
+  if (typeof value !== 'string') {
+    throw appError('INVALID_JIRA_RESPONSE', `Jira returned an invalid ${field}.`);
+  }
+  return truncateBriefingText(value, maxCharacters);
+}
 
 function jiraIssueUrl(issue) {
+  if (typeof issue.self !== 'string' || issue.self.length > BRIEFING_LIMITS.evidenceUrlCharacters) {
+    throw appError('INVALID_JIRA_RESPONSE', 'Jira returned an invalid issue reference.');
+  }
   let apiUrl;
   try {
     apiUrl = new URL(issue.self);
@@ -23,7 +35,8 @@ function jiraIssueUrl(issue) {
 function validateIssue(issue) {
   const fields = issue?.fields;
   if (
-    !issue || typeof issue.id !== 'string' || typeof issue.key !== 'string' ||
+    !issue || typeof issue.id !== 'string' || issue.id.length > BRIEFING_LIMITS.textCharacters ||
+    typeof issue.key !== 'string' || !ISSUE_KEY_PATTERN.test(issue.key) ||
     !fields || typeof fields !== 'object' || Array.isArray(fields) ||
     typeof fields.summary !== 'string' || !fields.summary.trim() ||
     typeof fields.project?.key !== 'string' || typeof fields.project?.name !== 'string' ||
@@ -36,35 +49,45 @@ function validateIssue(issue) {
   return fields;
 }
 
-function issueEvidence(issue, relationship) {
+function issueEvidence(issue, relationship, text) {
   const sourceUrl = jiraIssueUrl(issue);
+  const summary = text(issue.fields.summary, 'issue summary').value;
+  const key = text(issue.key, 'issue key').value;
+  const label = text(`${key} - ${summary}`, 'evidence label').value;
   return new EvidenceReference({
     id: `JIRA-${issue.id}`,
-    label: `${issue.key} - ${issue.fields.summary}`,
+    label,
     sourceUrl,
     sourceType: 'Jira issue',
-    summary: issue.fields.summary,
+    summary,
     relationship,
   });
 }
 
-function relatedIssue(link, direction) {
+function relatedIssue(link, direction, text) {
   const issue = link?.[direction];
-  if (!issue || typeof issue.key !== 'string' || typeof issue.id !== 'string') return null;
+  if (!issue || typeof issue.id !== 'string' || issue.id.length > BRIEFING_LIMITS.textCharacters ||
+    typeof issue.key !== 'string' || !ISSUE_KEY_PATTERN.test(issue.key)) return null;
 
   const fields = issue.fields;
   if (!fields || typeof fields.summary !== 'string' || typeof fields.status?.name !== 'string') return null;
 
-  const relationship = direction === 'inwardIssue'
+  const rawRelationship = direction === 'inwardIssue'
     ? (link.type?.inward || 'Related Jira work')
     : (link.type?.outward || 'Related Jira work');
-  const evidence = issueEvidence(issue, relationship);
+  if (typeof rawRelationship !== 'string') {
+    throw appError('INVALID_JIRA_RESPONSE', 'Jira returned an invalid issue-link relationship.');
+  }
+  const relationship = text(rawRelationship, 'issue-link relationship').value;
+  const summary = text(fields.summary, 'related issue summary').value;
+  const status = text(fields.status.name, 'related issue status').value;
+  const evidence = issueEvidence(issue, relationship, text);
   return {
-    id: issue.key,
-    title: fields.summary,
-    status: fields.status.name,
+    id: text(issue.key, 'related issue key').value,
+    title: summary,
+    status,
     relationship,
-    summary: fields.summary,
+    summary,
     evidenceReferences: [evidence],
   };
 }
@@ -105,30 +128,60 @@ export class JiraIssueRepository {
     }
 
     const fields = validateIssue(issue);
-    const currentEvidence = issueEvidence(issue, 'Current issue');
-    const candidates = fields.issuelinks.flatMap((link) => [
-      relatedIssue(link, 'inwardIssue'),
-      relatedIssue(link, 'outwardIssue'),
-    ]).filter(Boolean);
-    const relatedWork = candidates.slice(0, MAX_RELATED_WORK);
+    let textWasTruncated = false;
+    const text = (value, field, maxCharacters) => {
+      const bounded = jiraText(value, field, maxCharacters);
+      textWasTruncated ||= bounded.truncated;
+      return bounded;
+    };
+    const currentSummary = text(fields.summary, 'issue summary').value;
+    const projectKey = text(fields.project.key, 'project key').value;
+    const projectName = text(fields.project.name, 'project name').value;
+    const status = text(fields.status.name, 'issue status').value;
+    const issueType = text(fields.issuetype.name, 'issue type').value;
+    const priority = fields.priority?.name
+      ? text(fields.priority.name, 'issue priority').value
+      : '';
+    const currentEvidence = issueEvidence({ ...issue, fields: { ...fields, summary: currentSummary } }, 'Current issue', text);
+
+    // Inspect a fixed number of Jira links and stop after observing one item
+    // beyond the display cap. This avoids creating an unbounded candidates list.
+    const linksToInspect = Math.min(fields.issuelinks.length, BRIEFING_LIMITS.jiraIssueLinksToInspect);
+    const relatedWork = [];
+    let relatedWorkLimitReached = false;
+    for (let index = 0; index < linksToInspect && !relatedWorkLimitReached; index += 1) {
+      const link = fields.issuelinks[index];
+      for (const direction of ['inwardIssue', 'outwardIssue']) {
+        const related = relatedIssue(link, direction, text);
+        if (!related) continue;
+        if (relatedWork.length === MAX_RELATED_WORK) {
+          relatedWorkLimitReached = true;
+          break;
+        }
+        relatedWork.push(related);
+      }
+    }
+    const traversalLimitReached = fields.issuelinks.length >= BRIEFING_LIMITS.jiraIssueLinksToInspect;
+    const isPartial = relatedWorkLimitReached || traversalLimitReached || textWasTruncated;
 
     return {
       issueContext: new IssueContext({
-        issueKey: issue.key,
+        issueKey: text(issue.key, 'issue key').value,
         issueId: issue.id,
-        projectKey: fields.project.key,
-        projectName: fields.project.name,
-        summary: fields.summary,
-        status: fields.status.name,
-        issueType: fields.issuetype.name,
-        priority: fields.priority?.name || '',
+        projectKey,
+        projectName,
+        summary: currentSummary,
+        status,
+        issueType,
+        priority,
       }),
       relatedWork,
-      evidence: [currentEvidence, ...relatedWork.flatMap((item) => item.evidenceReferences)],
+      evidence: [currentEvidence, ...relatedWork.map((item) => item.evidenceReferences[0])],
       coverage: {
         source: 'Jira',
-        isPartial: candidates.length > MAX_RELATED_WORK,
+        isPartial,
         relatedWorkLimit: MAX_RELATED_WORK,
+        issueLinkTraversalLimit: BRIEFING_LIMITS.jiraIssueLinksToInspect,
       },
     };
   }

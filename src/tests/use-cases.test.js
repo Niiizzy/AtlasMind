@@ -7,6 +7,7 @@ import { discoverHistoricalDecisions } from '../application/use-cases/discoverHi
 import { identifyRisks } from '../application/use-cases/identifyRisks.js';
 import { generateRecommendations } from '../application/use-cases/generateRecommendations.js';
 import { createMockRepositories } from '../adapters/mock/createMockRepositories.js';
+import { BRIEFING_LIMITS } from '../shared/briefing-limits.js';
 
 const issueContext = new IssueContext({ issueKey: 'IDENT-204', projectKey: 'IDENT', projectName: 'Identity Modernization' });
 
@@ -63,4 +64,55 @@ test('buildIssueBriefing requires repositories and normalizes plain issue contex
     }) } },
   });
   assert.equal(briefing.issueContext.issueKey, 'IDENT-204');
+});
+
+test('caps repository evidence fan-out and marks briefing coverage partial', async () => {
+  const repositories = { issueRepository: { getForIssue: async () => ({
+    issueContext: { issueKey: 'IDENT-204', projectKey: 'IDENT', projectName: 'Identity Modernization' },
+    relatedWork: [],
+    evidence: Array.from({ length: BRIEFING_LIMITS.evidenceReferences + 20 }, (_, index) => ({
+      id: `JIRA-${index}`,
+      label: `Issue ${index}`,
+      sourceUrl: `https://tenant.atlassian.net/browse/IDENT-${index}`,
+      sourceType: 'Jira issue',
+      summary: `Summary ${index}`,
+      relationship: 'Current issue',
+    })),
+  }) } };
+
+  const briefing = await buildIssueBriefing({ issueContext, repositories });
+
+  assert.equal(briefing.evidence.length, BRIEFING_LIMITS.evidenceReferences);
+  assert.equal(briefing.coverage.isPartial, true);
+});
+
+test('caps oversized repository output and preserves truthful partial coverage', async () => {
+  const repositories = { issueRepository: { getForIssue: async () => ({
+    issueContext: { issueKey: 'IDENT-204', projectKey: 'IDENT', projectName: 'Identity Modernization' },
+    relatedWork: Array.from({ length: BRIEFING_LIMITS.relatedWork + 5 }, (_, index) => ({
+      id: `IDENT-${300 + index}`,
+      title: 'x'.repeat(BRIEFING_LIMITS.textCharacters + 50),
+      status: 'Open',
+      relationship: 'blocks',
+      summary: 'Related issue',
+      evidenceReferences: [],
+    })),
+    evidence: [],
+  }) } };
+
+  const briefing = await buildIssueBriefing({ issueContext, repositories });
+
+  assert.equal(briefing.relatedWork.length, BRIEFING_LIMITS.relatedWork);
+  assert.equal(briefing.relatedWork[0].title.length, BRIEFING_LIMITS.textCharacters);
+  assert.ok(briefing.relatedWork[0].title.endsWith('…'));
+  assert.equal(briefing.coverage.isPartial, true);
+});
+
+test('rejects malformed repository response collections before building a briefing', async () => {
+  const repositories = { issueRepository: { getForIssue: async () => ({
+    issueContext: { issueKey: 'IDENT-204' },
+    relatedWork: {},
+    evidence: [],
+  }) } };
+  await assert.rejects(buildIssueBriefing({ issueContext, repositories }), { code: 'INVALID_BRIEFING_DATA' });
 });

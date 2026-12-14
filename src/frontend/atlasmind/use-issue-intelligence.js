@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { invoke, view } from '@forge/bridge';
 
+function createIdempotencyKey() {
+  return globalThis.crypto.randomUUID();
+}
+
 /**
  * Loads the issue identity from the Forge host and asks the backend for the
  * briefing. The issue key is deliberately not sent by the browser as input.
@@ -72,5 +76,26 @@ export function useIssueIntelligence() {
     setRefreshVersion((version) => version + 1);
   }, []);
 
-  return { issueKey, briefing, error, loading, refresh };
+  const captureDecision = useCallback(async ({ title, statement, idempotencyKey }) => {
+    const response = await invoke('captureDecision', {
+      title,
+      statement,
+      confirmed: true,
+      idempotencyKey: idempotencyKey || createIdempotencyKey(),
+    });
+    if (response?.error) {
+      const captureError = new Error(response.error.message || 'AtlasMind could not save this decision.');
+      captureError.code = response.error.code;
+      throw captureError;
+    }
+    if (!response?.decisionId || response.status !== 'accepted') {
+      throw new Error('AtlasMind could not confirm that the decision was saved.');
+    }
+
+    // The saved decision is read back through the regular issue briefing path.
+    setRefreshVersion((version) => version + 1);
+    return response;
+  }, []);
+
+  return { issueKey, briefing, error, loading, refresh, captureDecision };
 }

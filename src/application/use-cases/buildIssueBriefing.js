@@ -1,17 +1,79 @@
 import { ContextBriefing } from '../../domain/models/ContextBriefing.js';
+import { EvidenceReference } from '../../domain/models/EvidenceReference.js';
+import { IssueContext } from '../../domain/models/IssueContext.js';
 import { normalizeIssueContext } from '../normalize-issue-context.js';
 import { generateRecommendations } from './generateRecommendations.js';
+import { BRIEFING_LIMITS, truncateBriefingText } from '../../shared/briefing-limits.js';
+import { getHistoricalDecisions } from './getHistoricalDecisions.js';
 
-function uniqueEvidence(references) {
-  const byId = new Map();
-  references.forEach((reference) => {
-    if (reference?.id && !byId.has(reference.id)) byId.set(reference.id, reference);
+function invalidRepositoryOutput() {
+  const error = new Error('The Jira repository returned invalid briefing data.');
+  error.code = 'INVALID_BRIEFING_DATA';
+  return error;
+}
+
+function boundedText(value, _field, markPartial, { optional = false, max = BRIEFING_LIMITS.textCharacters } = {}) {
+  if (optional && (value === undefined || value === null)) return '';
+  if (typeof value !== 'string') throw invalidRepositoryOutput();
+  const bounded = truncateBriefingText(value, max);
+  if (bounded.truncated) markPartial();
+  return bounded.value;
+}
+
+function boundedIssueContext(value, markPartial) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw invalidRepositoryOutput();
+  return new IssueContext({
+    issueKey: boundedText(value.issueKey, 'issue key', markPartial),
+    issueId: value.issueId == null ? null : boundedText(value.issueId, 'issue ID', markPartial),
+    projectKey: value.projectKey == null ? null : boundedText(value.projectKey, 'project key', markPartial),
+    projectName: boundedText(value.projectName, 'project name', markPartial, { optional: true }),
+    summary: boundedText(value.summary, 'issue summary', markPartial, { optional: true }),
+    status: boundedText(value.status, 'issue status', markPartial, { optional: true }),
+    issueType: boundedText(value.issueType, 'issue type', markPartial, { optional: true }),
+    priority: boundedText(value.priority, 'issue priority', markPartial, { optional: true }),
   });
-  return [...byId.values()];
+}
+
+function boundedEvidence(value, markPartial) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw invalidRepositoryOutput();
+  if (typeof value.sourceUrl !== 'string' || value.sourceUrl.length > BRIEFING_LIMITS.evidenceUrlCharacters) {
+    throw invalidRepositoryOutput();
+  }
+  const sourceUrl = value.sourceUrl;
+  return new EvidenceReference({
+    id: boundedText(value.id, 'evidence ID', markPartial),
+    label: boundedText(value.label, 'evidence label', markPartial),
+    sourceUrl,
+    sourceType: boundedText(value.sourceType, 'evidence source type', markPartial, { optional: true }) || 'Jira issue',
+    summary: boundedText(value.summary, 'evidence summary', markPartial, { optional: true }),
+    relationship: boundedText(value.relationship, 'evidence relationship', markPartial, { optional: true }),
+  });
+}
+
+function boundedRelatedWork(value, markPartial) {
+  if (!Array.isArray(value)) throw invalidRepositoryOutput();
+  if (value.length > BRIEFING_LIMITS.relatedWork) markPartial();
+
+  return value.slice(0, BRIEFING_LIMITS.relatedWork).map((item) => {
+    if (!item || typeof item !== 'object' || Array.isArray(item) || !Array.isArray(item.evidenceReferences)) {
+      throw invalidRepositoryOutput();
+    }
+    if (item.evidenceReferences.length > BRIEFING_LIMITS.evidencePerRelatedWorkItem) markPartial();
+    return {
+      id: boundedText(item.id, 'related issue ID', markPartial),
+      title: boundedText(item.title, 'related issue title', markPartial),
+      status: boundedText(item.status, 'related issue status', markPartial, { optional: true }),
+      relationship: boundedText(item.relationship, 'issue relationship', markPartial, { optional: true }),
+      summary: boundedText(item.summary, 'related issue summary', markPartial, { optional: true }),
+      evidenceReferences: item.evidenceReferences
+        .slice(0, BRIEFING_LIMITS.evidencePerRelatedWorkItem)
+        .map((reference) => boundedEvidence(reference, markPartial)),
+    };
+  });
 }
 
 /** Coordinates the Phase 1 repositories into one issue-view briefing. */
-export async function buildIssueBriefing({ issueContext, repositories, generatedAt } = {}) {
+export async function buildIssueBriefing({ issueContext, repositories, generatedAt, siteId } = {}) {
   const context = normalizeIssueContext(issueContext);
   if (!repositories?.issueRepository || typeof repositories.issueRepository.getForIssue !== 'function') {
     const error = new Error('The Jira issue repository is unavailable.');
@@ -20,27 +82,93 @@ export async function buildIssueBriefing({ issueContext, repositories, generated
   }
 
   const issueData = await repositories.issueRepository.getForIssue(context);
-  const relatedWork = issueData.relatedWork;
-  const historicalDecisions = [];
+  if (!issueData || typeof issueData !== 'object' || Array.isArray(issueData) || !Array.isArray(issueData.evidence)) {
+    throw invalidRepositoryOutput();
+  }
+
+  let coveragePartial = issueData.coverage?.isPartial === true;
+  const markPartial = () => { coveragePartial = true; };
+  const resultIssueContext = boundedIssueContext(issueData.issueContext, markPartial);
+  const relatedWork = boundedRelatedWork(issueData.relatedWork, markPartial);
+  const historicalResult = await getHistoricalDecisions({
+    issueData,
+    siteId,
+    decisionRepository: repositories.decisionRepository,
+    associationRepository: repositories.associationRepository ?? repositories.decisionRepository?.associationRepository,
+    issueRepository: repositories.issueRepository,
+  });
+  const historicalDecisions = historicalResult.items.slice(0, BRIEFING_LIMITS.relatedWork).map((item) => ({
+    ...item,
+    title: boundedText(item.title, 'historical decision title', markPartial),
+    decision: boundedText(item.decision, 'historical decision statement', markPartial),
+    status: boundedText(item.status, 'historical decision status', markPartial),
+    decidedAt: boundedText(item.decidedAt, 'decision creation time', markPartial),
+    evidenceReferences: item.evidenceReferences.slice(0, 1).map((reference) => boundedEvidence(reference, markPartial)),
+  }));
+  if (historicalResult.coverage.isPartial) markPartial();
   const risks = [];
-  const recommendations = generateRecommendations({ issueContext: context, relatedWork, historicalDecisions, risks });
-  const evidence = uniqueEvidence([
-    ...issueData.evidence,
-    ...relatedWork.flatMap((item) => item.evidenceReferences),
-    ...historicalDecisions.flatMap((decision) => decision.evidenceReferences),
-    ...risks.flatMap((risk) => risk.evidenceReferences),
-    ...recommendations.flatMap((recommendation) => recommendation.evidenceReferences),
-  ]);
+  const rawRecommendations = generateRecommendations({ issueContext: context, relatedWork, historicalDecisions, risks });
+  if (rawRecommendations.length > BRIEFING_LIMITS.recommendations) markPartial();
+  const recommendations = rawRecommendations.slice(0, BRIEFING_LIMITS.recommendations).map((item) => {
+    if (!Array.isArray(item.evidenceReferences)) throw invalidRepositoryOutput();
+    if (item.evidenceReferences.length > BRIEFING_LIMITS.evidencePerRecommendation) markPartial();
+    return {
+      ...item,
+      id: boundedText(item.id, 'recommendation ID', markPartial),
+      title: boundedText(item.title, 'recommendation title', markPartial),
+      rationale: boundedText(item.rationale, 'recommendation rationale', markPartial),
+      ownerTeam: boundedText(item.ownerTeam, 'recommendation owner', markPartial, { optional: true }),
+      priority: boundedText(item.priority, 'recommendation priority', markPartial, { optional: true }),
+      evidenceReferences: item.evidenceReferences
+        .slice(0, BRIEFING_LIMITS.evidencePerRecommendation)
+        .map((reference) => boundedEvidence(reference, markPartial)),
+    };
+  });
+
+  const evidenceById = new Map();
+  const addEvidence = (item) => {
+    const reference = boundedEvidence(item, markPartial);
+    if (evidenceById.has(reference.id)) return;
+    if (evidenceById.size === BRIEFING_LIMITS.evidenceReferences) {
+      markPartial();
+      return;
+    }
+    evidenceById.set(reference.id, reference);
+  };
+
+  if (issueData.evidence.length > BRIEFING_LIMITS.evidenceReferences) markPartial();
+  const evidenceInputLimit = Math.min(issueData.evidence.length, BRIEFING_LIMITS.evidenceReferences + 1);
+  for (let index = 0; index < evidenceInputLimit; index += 1) addEvidence(issueData.evidence[index]);
+  relatedWork.forEach((item) => item.evidenceReferences.forEach(addEvidence));
+  recommendations.forEach((item) => item.evidenceReferences.forEach(addEvidence));
+  const evidence = [...evidenceById.values()];
+
+  const rawCoverage = issueData.coverage ?? {};
+  if (typeof rawCoverage !== 'object' || Array.isArray(rawCoverage) ||
+    (rawCoverage.isPartial !== undefined && typeof rawCoverage.isPartial !== 'boolean')) {
+    throw invalidRepositoryOutput();
+  }
+  const boundedGeneratedAt = generatedAt === undefined
+    ? undefined
+    : boundedText(generatedAt, 'generation timestamp', markPartial);
+  const coverage = {
+    source: boundedText(rawCoverage.source ?? 'Jira', 'coverage source', markPartial),
+    isPartial: coveragePartial,
+    relatedWorkLimit: BRIEFING_LIMITS.relatedWork,
+    issueLinkTraversalLimit: BRIEFING_LIMITS.jiraIssueLinksToInspect,
+    historicalDecisions: historicalResult.coverage,
+  };
+  coverage.isPartial = coveragePartial;
 
   return new ContextBriefing({
-    issueContext: issueData.issueContext,
+    issueContext: resultIssueContext,
     relatedWork,
     historicalDecisions,
     risks,
     recommendations,
     evidence,
-    coverage: issueData.coverage,
-    generatedAt,
+    coverage,
+    generatedAt: boundedGeneratedAt,
     isMockData: false,
   });
 }

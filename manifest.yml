@@ -1,13 +1,4 @@
 modules:
-  jira:issueContext:
-    - key: jira-issue-context
-      resource: atlasmind-ui/issue-context
-      resolver:
-        function: issue-intel-resolver
-      render: native
-      title: AtlasMind Intelligence
-      description: Jira issue context and linked work for this issue.
-      label: AtlasMind
   jira:issuePanel:
     - key: jira-issue-panel
       resource: atlasmind-ui/issue-panel
@@ -24,13 +15,124 @@ resources:
     path: src/frontend/atlasmind
     entry:
       issue-panel: issue-panel.jsx
-      issue-context: issue-context.jsx
 app:
   runtime:
     name: nodejs24.x
     memoryMB: 256
     architecture: arm64
   id: ari:cloud:ecosystem::app/c69b6992-d9cd-4fe7-b7b0-b7cac0b934ea
+  storage:
+    entities:
+      - name: decision-record
+        attributes:
+          id:
+            type: string
+          siteId:
+            type: string
+          schemaVersion:
+            type: integer
+          title:
+            type: string
+          statement:
+            type: string
+          status:
+            type: string
+          ownerAccountId:
+            type: string
+          createdAt:
+            type: string
+          updatedAt:
+            type: string
+          version:
+            type: integer
+          evidenceReferences:
+            type: any
+      - name: idempotency-record
+        attributes:
+          operation:
+            type: string
+          actorAccountId:
+            type: string
+          keyHash:
+            type: string
+          requestHash:
+            type: string
+          state:
+            type: string
+          outcome:
+            type: any
+          createdAt:
+            type: string
+          expiresAt:
+            type: string
+          schemaVersion:
+            type: integer
+      - name: decision-association
+        attributes:
+          associationId:
+            type: string
+          siteId:
+            type: string
+          decisionId:
+            type: string
+          decisionVersion:
+            type: integer
+          status:
+            type: string
+          decisionUpdatedAt:
+            type: string
+          targetProduct:
+            type: string
+          targetType:
+            type: string
+          targetId:
+            type: string
+          issueKey:
+            type: string
+          projectKey:
+            type: string
+          relationship:
+            type: string
+          sourceEvidenceReferenceId:
+            type: string
+          createdAt:
+            type: string
+          schemaVersion:
+            type: integer
+        indexes:
+          - name: by-site-issue-status-updated
+            partition:
+              - siteId
+              - issueKey
+              - status
+            range:
+              - decisionUpdatedAt
+          - name: by-site-issue-updated
+            partition:
+              - siteId
+              - issueKey
+            range:
+              - decisionUpdatedAt
+          - name: by-site-project-status-updated
+            partition:
+              - siteId
+              - projectKey
+              - status
+            range:
+              - decisionUpdatedAt
+          - name: by-site-project-updated
+            partition:
+              - siteId
+              - projectKey
+            range:
+              - decisionUpdatedAt
+          - name: by-site-decision
+            partition:
+              - siteId
+              - decisionId
+            range:
+              - decisionUpdatedAt
 permissions:
   scopes:
     - read:jira-work
+    - storage:app
