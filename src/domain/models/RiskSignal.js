@@ -8,6 +8,11 @@ export const RISK_CATEGORIES = Object.freeze([
   'decision-gap',
   'requirements',
   'coordination',
+  'missing-due-date',
+  'overdue',
+  'imminent-deadline',
+  'blocked-near-deadline',
+  'dependency-deadline',
 ]);
 
 const ALLOWED_SEVERITIES = new Set(['LOW', 'MEDIUM', 'HIGH']);

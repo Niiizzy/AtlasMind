@@ -1,11 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ForgeDecisionRepository, DECISION_RECORD_ENTITY } from '../adapters/forge-storage/ForgeDecisionRepository.js';
-import { IDEMPOTENCY_RECORD_ENTITY, deriveIdempotencyKeyHash } from '../domain/decision/idempotency-record.js';
+import { DEFAULT_IDEMPOTENCY_TTL_MS, IDEMPOTENCY_RECORD_ENTITY, deriveIdempotencyKeyHash } from '../domain/decision/idempotency-record.js';
 import { createMemoryKvsStorage } from './helpers/memory-kvs.js';
 import {
   CONTRACT_ACTOR,
   CONTRACT_SITE,
+  CAPTURE_NOW,
   CAPTURE_KEY,
   UPDATE_KEY,
   captureRequest,
@@ -78,7 +79,33 @@ test('a committed mutation writes the record and the dedupe marker in one transa
     operation: 'decision.capture',
     actorAccountId: CONTRACT_ACTOR,
     rawKey: CAPTURE_KEY,
-  })));
+  }), { now: CAPTURE_NOW }));
+});
+
+/**
+ * The dedupe marker's presence is decided by the caller's reference time, not by
+ * the wall clock. If a presence assertion is read at real "now" while the marker
+ * was written at a fixed earlier logical time, the assertion silently expires the
+ * moment the wall clock passes `expiresAt` — the failure this guards against.
+ */
+test('the dedupe marker is readable at its reference time and absent once that time passes expiry', async () => {
+  const storage = createMemoryKvsStorage();
+  const repository = new ForgeDecisionRepository(storage);
+  await repository.commitMutation(captureRequest());
+
+  const keyHash = deriveIdempotencyKeyHash({
+    siteId: CONTRACT_SITE,
+    operation: 'decision.capture',
+    actorAccountId: CONTRACT_ACTOR,
+    rawKey: CAPTURE_KEY,
+  });
+
+  const atCommitTime = await repository.findIdempotencyRecord(CONTRACT_SITE, 'decision.capture', CONTRACT_ACTOR, keyHash, { now: CAPTURE_NOW });
+  assert.ok(atCommitTime);
+  assert.equal(atCommitTime.outcome.version, 1);
+
+  const afterExpiry = new Date(Date.parse(CAPTURE_NOW) + DEFAULT_IDEMPOTENCY_TTL_MS).toISOString();
+  assert.equal(await repository.findIdempotencyRecord(CONTRACT_SITE, 'decision.capture', CONTRACT_ACTOR, keyHash, { now: afterExpiry }), null);
 });
 
 test('a storage transaction failure is logged to stderr while the repository returns a safe error', async () => {

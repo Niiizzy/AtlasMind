@@ -84,7 +84,7 @@ export function IssueIntelligenceView({ compact = false }) {
         <Text>Organizational intelligence for {issueKey || briefing.issueContext.issueKey}</Text>
         <Text>{briefing.projectName}</Text>
         <Text>Coverage: current Jira issue, Jira links, and Teamwork Graph relationships.</Text>
-        <Text>{briefing.issueContext.issueType} · {briefing.issueContext.status}{briefing.issueContext.priority ? ` · ${briefing.issueContext.priority}` : ''}</Text>
+        <Text>{briefing.issueContext.issueType} · {briefing.issueContext.status}{briefing.issueContext.priority ? ` · ${briefing.issueContext.priority}` : ''}{briefing.issueContext.dueDate ? ` · Due ${briefing.issueContext.dueDate}` : ' · No due date'}</Text>
         <Text>{briefing.issueContext.summary}</Text>
       </Stack>
 

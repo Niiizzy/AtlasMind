@@ -3,12 +3,18 @@ import { EvidenceReference } from '../../domain/models/EvidenceReference.js';
 import { IssueContext } from '../../domain/models/IssueContext.js';
 import { BRIEFING_LIMITS, truncateBriefingText } from '../../shared/briefing-limits.js';
 
-const ISSUE_FIELDS = 'summary,description,status,issuetype,priority,project,issuelinks';
+const ISSUE_FIELDS = 'summary,description,status,issuetype,priority,project,duedate,issuelinks';
 const MAX_RELATED_WORK = BRIEFING_LIMITS.relatedWork;
 const ISSUE_KEY_PATTERN = /^[A-Z][A-Z0-9_]{0,99}-\d{1,10}$/;
+const DUE_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const DESCRIPTION_CHARACTER_THRESHOLD = 100;
 const MAX_DESCRIPTION_NODES = 1000;
 const MAX_DESCRIPTION_DEPTH = 16;
+
+/** Jira due dates are calendar dates; anything else is treated as "no due date". */
+function normalizedDueDate(value) {
+  return typeof value === 'string' && DUE_DATE_PATTERN.test(value) ? value : null;
+}
 
 /** Counts only enough Jira description text to evaluate the 100-character rule. */
 function descriptionCharacterCount(description) {
@@ -120,6 +126,7 @@ function relatedIssue(link, direction, text) {
     id: text(issue.key, 'related issue key').value,
     title: summary,
     status,
+    dueDate: normalizedDueDate(fields.duedate),
     relationship,
     source: 'jira',
     sources: ['jira'],
@@ -210,6 +217,7 @@ export class JiraIssueRepository {
         status,
         issueType,
         priority,
+        dueDate: normalizedDueDate(fields.duedate),
       }),
       relatedWork,
       relatedWorkCount: relatedWork.length + (relatedWorkLimitReached ? 1 : 0),

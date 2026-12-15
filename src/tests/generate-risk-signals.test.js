@@ -18,14 +18,18 @@ function work(count, status = 'Done') {
 }
 
 const acceptedDecision = { id: 'DEC-1', status: 'accepted', evidenceReferences: [] };
+const NOW = '2026-12-14T12:00:00.000Z';
+const SAFE_DUE_DATE = '2027-06-01';
 
-test('returns no risks when the issue has sufficient requirements, accepted decisions, and manageable completed work', () => {
+test('returns no risks when the issue has sufficient requirements, accepted decisions, manageable completed work, and a healthy due date', () => {
   const risks = generateRiskSignals({
     relatedWork: work(2),
     relatedWorkCount: 2,
     historicalDecisions: [acceptedDecision],
     descriptionCharacterCount: 100,
     currentIssueEvidence: [evidence('ATLAS-100')],
+    currentIssue: { status: 'In Progress', dueDate: SAFE_DUE_DATE },
+    now: NOW,
   });
 
   assert.deepEqual(risks, []);
@@ -151,6 +155,8 @@ test('returns multiple simultaneous risks in deterministic rule order with bound
     historicalDecisions: [],
     descriptionCharacterCount: 20,
     currentIssueEvidence: [evidence('ATLAS-100')],
+    currentIssue: { status: 'In Progress', dueDate: SAFE_DUE_DATE },
+    now: NOW,
   });
 
   assert.deepEqual(risks.map((risk) => risk.title), [
@@ -162,4 +168,127 @@ test('returns multiple simultaneous risks in deterministic rule order with bound
   ]);
   assert.ok(risks.every((risk) => risk.evidence.length <= 3));
   assert.ok(risks.every((risk) => risk.rationale.length > 0));
+});
+
+test('Rule A: a missing due date produces a LOW "No Due Date" signal', () => {
+  const risks = generateRiskSignals({
+    historicalDecisions: [acceptedDecision],
+    descriptionCharacterCount: 100,
+    currentIssue: { status: 'In Progress', dueDate: null },
+    now: NOW,
+  });
+
+  const missingDueDate = risks.find((risk) => risk.category === 'missing-due-date');
+  assert.equal(missingDueDate.title, 'No Due Date');
+  assert.equal(missingDueDate.severity, 'LOW');
+});
+
+test('Rule B: a past due date on incomplete work produces a HIGH "Overdue Work" signal', () => {
+  const overdue = generateRiskSignals({
+    historicalDecisions: [acceptedDecision],
+    descriptionCharacterCount: 100,
+    currentIssue: { status: 'In Progress', dueDate: '2026-12-10' },
+    now: NOW,
+  });
+
+  const overdueSignal = overdue.find((risk) => risk.category === 'overdue');
+  assert.equal(overdueSignal.title, 'Overdue Work');
+  assert.equal(overdueSignal.severity, 'HIGH');
+
+  const completed = generateRiskSignals({
+    historicalDecisions: [acceptedDecision],
+    descriptionCharacterCount: 100,
+    currentIssue: { status: 'Done', dueDate: '2026-12-10' },
+    now: NOW,
+  });
+  assert.equal(completed.some((risk) => risk.category === 'overdue'), false);
+});
+
+test('Rule C: a due date within 3 days on incomplete work produces a MEDIUM "Imminent Deadline" signal', () => {
+  for (const dueDate of ['2026-12-14', '2026-12-16', '2026-12-17']) {
+    const risks = generateRiskSignals({
+      historicalDecisions: [acceptedDecision],
+      descriptionCharacterCount: 100,
+      currentIssue: { status: 'In Progress', dueDate },
+      now: NOW,
+    });
+    const imminent = risks.find((risk) => risk.category === 'imminent-deadline');
+    assert.equal(imminent.title, 'Imminent Deadline');
+    assert.equal(imminent.severity, 'MEDIUM');
+  }
+
+  const beyondWindow = generateRiskSignals({
+    historicalDecisions: [acceptedDecision],
+    descriptionCharacterCount: 100,
+    currentIssue: { status: 'In Progress', dueDate: '2026-12-18' },
+    now: NOW,
+  });
+  assert.equal(beyondWindow.some((risk) => risk.category === 'imminent-deadline'), false);
+});
+
+test('Rule D: a blocked issue due within 7 days produces a HIGH "Blocked Near Deadline" signal', () => {
+  const risks = generateRiskSignals({
+    historicalDecisions: [acceptedDecision],
+    descriptionCharacterCount: 100,
+    currentIssue: { status: 'Blocked', dueDate: '2026-12-20' },
+    now: NOW,
+  });
+
+  const blockedNearDeadline = risks.find((risk) => risk.category === 'blocked-near-deadline');
+  assert.equal(blockedNearDeadline.title, 'Blocked Near Deadline');
+  assert.equal(blockedNearDeadline.severity, 'HIGH');
+
+  const notBlocked = generateRiskSignals({
+    historicalDecisions: [acceptedDecision],
+    descriptionCharacterCount: 100,
+    currentIssue: { status: 'In Progress', dueDate: '2026-12-20' },
+    now: NOW,
+  });
+  assert.equal(notBlocked.some((risk) => risk.category === 'blocked-near-deadline'), false);
+
+  const outsideWindow = generateRiskSignals({
+    historicalDecisions: [acceptedDecision],
+    descriptionCharacterCount: 100,
+    currentIssue: { status: 'Blocked', dueDate: '2026-12-25' },
+    now: NOW,
+  });
+  assert.equal(outsideWindow.some((risk) => risk.category === 'blocked-near-deadline'), false);
+});
+
+test('Rule E: overdue related work produces a HIGH "Dependency Deadline Risk" signal', () => {
+  const overdueDependency = {
+    id: 'ATLAS-2', status: 'In Progress', dueDate: '2026-12-01', evidenceReferences: [evidence('ATLAS-2')],
+  };
+  const risks = generateRiskSignals({
+    relatedWork: [overdueDependency],
+    relatedWorkCount: 1,
+    historicalDecisions: [acceptedDecision],
+    descriptionCharacterCount: 100,
+    currentIssue: { status: 'In Progress', dueDate: SAFE_DUE_DATE },
+    now: NOW,
+  });
+
+  const dependencyDeadline = risks.find((risk) => risk.category === 'dependency-deadline');
+  assert.equal(dependencyDeadline.title, 'Dependency Deadline Risk');
+  assert.equal(dependencyDeadline.severity, 'HIGH');
+
+  const notOverdue = generateRiskSignals({
+    relatedWork: [{ ...overdueDependency, dueDate: '2027-01-01' }],
+    relatedWorkCount: 1,
+    historicalDecisions: [acceptedDecision],
+    descriptionCharacterCount: 100,
+    currentIssue: { status: 'In Progress', dueDate: SAFE_DUE_DATE },
+    now: NOW,
+  });
+  assert.equal(notOverdue.some((risk) => risk.category === 'dependency-deadline'), false);
+
+  const completedDependency = generateRiskSignals({
+    relatedWork: [{ ...overdueDependency, status: 'Done' }],
+    relatedWorkCount: 1,
+    historicalDecisions: [acceptedDecision],
+    descriptionCharacterCount: 100,
+    currentIssue: { status: 'In Progress', dueDate: SAFE_DUE_DATE },
+    now: NOW,
+  });
+  assert.equal(completedDependency.some((risk) => risk.category === 'dependency-deadline'), false);
 });

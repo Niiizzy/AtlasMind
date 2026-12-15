@@ -39,7 +39,7 @@ test('recommendation generation provides a general review or no action when appr
 
 test('buildIssueBriefing combines all repositories into a complete briefing', async () => {
   const issueData = {
-    issueContext: { ...issueContext, status: 'In Progress', issueType: 'Story', priority: 'High' },
+    issueContext: { ...issueContext, status: 'In Progress', issueType: 'Story', priority: 'High', dueDate: '2027-06-01' },
     relatedWork: [{ id: 'IDENT-118', title: 'Related work', status: 'Done', evidenceReferences: [] }],
     relatedWorkCount: 1,
     descriptionCharacterCount: 100,
@@ -94,7 +94,7 @@ test('buildIssueBriefing includes generated RiskSignal domain models in the brie
   const briefing = await buildIssueBriefing({
     issueContext,
     repositories: { issueRepository: { getForIssue: async () => ({
-      issueContext: { issueKey: 'IDENT-204', projectKey: 'IDENT', projectName: 'Identity Modernization' },
+      issueContext: { issueKey: 'IDENT-204', projectKey: 'IDENT', projectName: 'Identity Modernization', dueDate: '2027-06-01' },
       relatedWorkCount: 3,
       descriptionCharacterCount: 100,
       relatedWork: ['Open', 'In Progress', 'Done'].map((status, index) => ({
@@ -108,6 +108,30 @@ test('buildIssueBriefing includes generated RiskSignal domain models in the brie
   assert.deepEqual(briefing.risks.map((risk) => risk.title), ['Dependency Risk']);
   assert.equal(briefing.risks[0].severity, 'HIGH');
   assert.equal(typeof briefing.risks[0].rationale, 'string');
+});
+
+test('buildIssueBriefing derives schedule risk signals from the Jira due date', async () => {
+  const build = (issueContextOverride) => buildIssueBriefing({
+    issueContext,
+    generatedAt: '2026-12-14T12:00:00.000Z',
+    repositories: { issueRepository: { getForIssue: async () => ({
+      issueContext: {
+        issueKey: 'IDENT-204', projectKey: 'IDENT', projectName: 'Identity Modernization', ...issueContextOverride,
+      },
+      relatedWork: [], relatedWorkCount: 0, descriptionCharacterCount: 100, evidence: [],
+    }) } },
+  });
+
+  const overdue = await build({ status: 'In Progress', dueDate: '2026-12-01' });
+  assert.deepEqual(overdue.risks.map((risk) => risk.title), ['Overdue Work']);
+  assert.equal(overdue.risks[0].severity, 'HIGH');
+
+  const missing = await build({ status: 'In Progress', dueDate: null });
+  assert.deepEqual(missing.risks.map((risk) => risk.title), ['No Due Date']);
+  assert.equal(missing.risks[0].severity, 'LOW');
+
+  const healthy = await build({ status: 'In Progress', dueDate: '2027-06-01' });
+  assert.deepEqual(healthy.risks, []);
 });
 
 test('buildIssueBriefing merges Jira and Teamwork Graph work, deduplicates by key, and reports Graph coverage', async () => {

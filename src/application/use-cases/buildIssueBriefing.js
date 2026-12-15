@@ -48,6 +48,9 @@ function boundedIssueContext(value, markPartial) {
     status: boundedText(value.status, 'issue status', markPartial, { optional: true }),
     issueType: boundedText(value.issueType, 'issue type', markPartial, { optional: true }),
     priority: boundedText(value.priority, 'issue priority', markPartial, { optional: true }),
+    dueDate: value.dueDate == null
+      ? null
+      : boundedText(value.dueDate, 'issue due date', markPartial, { optional: true }) || null,
   });
 }
 
@@ -243,6 +246,8 @@ export async function buildIssueBriefing({ issueContext, repositories, generated
     historicalDecisionCoverage: historicalResult.coverage,
     descriptionCharacterCount: issueData.descriptionCharacterCount ?? 0,
     currentIssueEvidence: issueData.evidence.slice(0, 1),
+    currentIssue: { status: resultIssueContext.status, dueDate: resultIssueContext.dueDate },
+    now: generatedAt,
   });
   if (generatedRiskSignals.length > BRIEFING_LIMITS.riskSignals) markPartial();
   const risks = generatedRiskSignals.slice(0, BRIEFING_LIMITS.riskSignals).map((risk) => new RiskSignal({

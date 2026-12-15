@@ -11,7 +11,7 @@ export const BRIEFING_LIMITS = Object.freeze({
   relatedWork: 10,
   evidenceReferences: 11, // The current issue plus one source for each linked issue.
   recommendations: 3,
-  riskSignals: 5,
+  riskSignals: 10,
   evidencePerRelatedWorkItem: 1,
   evidencePerRecommendation: 3,
   evidencePerRiskSignal: 3,

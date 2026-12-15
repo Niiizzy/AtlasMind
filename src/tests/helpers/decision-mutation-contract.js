@@ -206,7 +206,9 @@ export function runDecisionMutationContract({ label, createRepository }) {
     });
     assert.equal(await repository.findIdempotencyRecord(CONTRACT_SITE, 'decision.capture', CONTRACT_ACTOR, keyHash), null);
     await repository.commitMutation(captureRequest());
-    const record = await repository.findIdempotencyRecord(CONTRACT_SITE, 'decision.capture', CONTRACT_ACTOR, keyHash);
+    // Read at the same logical clock the record was written with: presence must
+    // not depend on the wall clock being inside the (fixed) dedupe window.
+    const record = await repository.findIdempotencyRecord(CONTRACT_SITE, 'decision.capture', CONTRACT_ACTOR, keyHash, { now: CAPTURE_NOW });
     assert.ok(record);
     assert.equal(record.outcome.version, 1);
     assert.equal(record.outcome.decisionId, 'decision-1');
