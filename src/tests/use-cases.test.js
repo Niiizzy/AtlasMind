@@ -5,7 +5,6 @@ import { buildIssueBriefing } from '../application/use-cases/buildIssueBriefing.
 import { discoverRelatedWork } from '../application/use-cases/discoverRelatedWork.js';
 import { discoverHistoricalDecisions } from '../application/use-cases/discoverHistoricalDecisions.js';
 import { identifyRisks } from '../application/use-cases/identifyRisks.js';
-import { generateRecommendations } from '../application/use-cases/generateRecommendations.js';
 import { createMockRepositories } from '../adapters/mock/createMockRepositories.js';
 import { BRIEFING_LIMITS } from '../shared/briefing-limits.js';
 
@@ -27,14 +26,35 @@ test('discovery use cases reject missing repositories and malformed repository r
   await assert.rejects(identifyRisks(issueContext, { findForIssue: async () => ({}) }), { code: 'INVALID_BRIEFING_DATA' });
 });
 
-test('recommendation generation ties the next action to the approval risk', () => {
-  const recommendations = generateRecommendations({ issueContext, risks: [{ id: 'RISK-IAM-APPROVAL', title: 'IAM approvals delayed launch' }] });
-  assert.equal(recommendations[0].title, 'Engage IAM team before planning');
-});
+test('buildIssueBriefing prioritizes blocked work ahead of overdue work in its recommendations', async () => {
+  const blockedEvidence = {
+    id: 'JIRA-118', label: 'IDENT-118', sourceUrl: 'https://tenant.atlassian.net/browse/IDENT-118', source: 'jira',
+  };
+  const briefing = await buildIssueBriefing({
+    issueContext,
+    generatedAt: '2026-12-14T12:00:00.000Z',
+    repositories: { issueRepository: { getForIssue: async () => ({
+      issueContext: {
+        issueKey: 'IDENT-204', projectKey: 'IDENT', projectName: 'Identity Modernization',
+        status: 'In Progress', dueDate: '2026-12-01',
+      },
+      relatedWork: [{
+        id: 'IDENT-118', title: 'Blocked linked work', status: 'Blocked',
+        relationship: 'blocks', relationshipKind: 'BLOCKS', evidenceReferences: [blockedEvidence],
+      }],
+      relatedWorkCount: 1,
+      descriptionCharacterCount: 100,
+      evidence: [{ id: 'JIRA-204', label: 'IDENT-204', sourceUrl: 'https://tenant.atlassian.net/browse/IDENT-204' }],
+    }) } },
+  });
 
-test('recommendation generation provides a general review or no action when appropriate', () => {
-  assert.equal(generateRecommendations({ risks: [{ id: 'RISK-OTHER' }] })[0].id, 'REC-REVIEW-CONTEXT');
-  assert.deepEqual(generateRecommendations({}), []);
+  assert.deepEqual(briefing.risks.map((risk) => risk.category), ['blocked-work', 'overdue']);
+  assert.deepEqual(
+    briefing.recommendations.map((recommendation) => recommendation.id),
+    ['rec-unblock-dependent-work', 'rec-recover-overdue-work'],
+  );
+  assert.ok(briefing.recommendations.every((recommendation) =>
+    recommendation.rationale.length > 0 && recommendation.evidenceReferences.length > 0));
 });
 
 test('buildIssueBriefing combines all repositories into a complete briefing', async () => {
