@@ -7,6 +7,7 @@ import { appError } from './errors.js';
  */
 export const BRIEFING_LIMITS = Object.freeze({
   jiraIssueLinksToInspect: 50,
+  teamworkGraphPages: 5,
   relatedWork: 10,
   evidenceReferences: 11, // The current issue plus one source for each linked issue.
   recommendations: 3,

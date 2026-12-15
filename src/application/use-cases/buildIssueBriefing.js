@@ -7,11 +7,26 @@ import { BRIEFING_LIMITS, truncateBriefingText } from '../../shared/briefing-lim
 import { getHistoricalDecisions } from './getHistoricalDecisions.js';
 import { generateRiskSignals } from './generateRiskSignals.js';
 import { RiskSignal } from '../../domain/models/RiskSignal.js';
+import { logEvent } from '../../shared/logging.js';
 
 function invalidRepositoryOutput() {
   const error = new Error('The Jira repository returned invalid briefing data.');
   error.code = 'INVALID_BRIEFING_DATA';
   return error;
+}
+
+function logTeamworkGraphBoundaryError(issueContext, siteId, error) {
+  logEvent('teamworkGraph.error', {
+    issueKey: issueContext?.issueKey ?? null,
+    issueId: issueContext?.issueId ?? null,
+    siteId: siteId ?? null,
+    queryName: 'atlasmind_issueHierarchy',
+    responseStatus: null,
+    graphqlErrors: [],
+    exceptionName: typeof error?.name === 'string' ? error.name.slice(0, 128) : 'Error',
+    exceptionMessage: (error?.message === undefined ? String(error) : String(error.message)).slice(0, 1024),
+    stage: 'briefing-validation',
+  });
 }
 
 function boundedText(value, _field, markPartial, { optional = false, max = BRIEFING_LIMITS.textCharacters } = {}) {
@@ -46,6 +61,7 @@ function boundedEvidence(value, markPartial) {
     id: boundedText(value.id, 'evidence ID', markPartial),
     label: boundedText(value.label, 'evidence label', markPartial),
     sourceUrl,
+    source: value.source ?? 'jira',
     sourceType: boundedText(value.sourceType, 'evidence source type', markPartial, { optional: true }) || 'Jira issue',
     summary: boundedText(value.summary, 'evidence summary', markPartial, { optional: true }),
     relationship: boundedText(value.relationship, 'evidence relationship', markPartial, { optional: true }),
@@ -61,17 +77,75 @@ function boundedRelatedWork(value, markPartial) {
       throw invalidRepositoryOutput();
     }
     if (item.evidenceReferences.length > BRIEFING_LIMITS.evidencePerRelatedWorkItem) markPartial();
+    const source = item.source === undefined ? 'jira' : boundedText(item.source, 'relationship source', markPartial);
+    const sources = item.sources === undefined ? [source] : item.sources;
+    if (!Array.isArray(sources) || sources.length < 1 || sources.length > 2 ||
+      !sources.every((value) => value === 'jira' || value === 'teamwork-graph')) {
+      throw invalidRepositoryOutput();
+    }
     return {
       id: boundedText(item.id, 'related issue ID', markPartial),
       title: boundedText(item.title, 'related issue title', markPartial),
       status: boundedText(item.status, 'related issue status', markPartial, { optional: true }),
       relationship: boundedText(item.relationship, 'issue relationship', markPartial, { optional: true }),
+      relationshipKind: item.relationshipKind === undefined
+        ? ''
+        : boundedText(item.relationshipKind, 'issue relationship kind', markPartial),
+      source,
+      sources: [...new Set(sources)],
       summary: boundedText(item.summary, 'related issue summary', markPartial, { optional: true }),
       evidenceReferences: item.evidenceReferences
         .slice(0, BRIEFING_LIMITS.evidencePerRelatedWorkItem)
         .map((reference) => boundedEvidence(reference, markPartial)),
     };
   });
+}
+
+const GRAPH_COVERAGE_STATES = new Set([
+  'not-configured', 'complete', 'partial', 'unavailable', 'empty-or-unreadable',
+]);
+
+function validatedGraphResult(value, markPartial) {
+  if (!value || typeof value !== 'object' || Array.isArray(value) || !Array.isArray(value.items) ||
+    !value.coverage || typeof value.coverage !== 'object' || Array.isArray(value.coverage) ||
+    !GRAPH_COVERAGE_STATES.has(value.coverage.state) || typeof value.coverage.isPartial !== 'boolean' ||
+    !Number.isSafeInteger(value.coverage.pageCount) || value.coverage.pageCount < 0 ||
+    value.coverage.pageCount > BRIEFING_LIMITS.teamworkGraphPages ||
+    !Number.isSafeInteger(value.coverage.resultCount) || value.coverage.resultCount < 0 ||
+    value.coverage.resultCount > BRIEFING_LIMITS.relatedWork || value.coverage.resultCount !== value.items.length) {
+    throw invalidRepositoryOutput();
+  }
+  if (value.coverage.isPartial || ['unavailable', 'empty-or-unreadable'].includes(value.coverage.state)) markPartial();
+  return { items: value.items, coverage: value.coverage };
+}
+
+function mergeRelatedWork(jiraItems, graphItems, markPartial) {
+  const merged = [...jiraItems];
+  const byId = new Map(merged.map((item, index) => [item.id.toUpperCase(), index]));
+
+  for (const graphItem of graphItems) {
+    const normalizedId = graphItem.id.toUpperCase();
+    const existingIndex = byId.get(normalizedId);
+    if (existingIndex !== undefined) {
+      const jiraItem = merged[existingIndex];
+      merged[existingIndex] = {
+        ...jiraItem,
+        relationship: graphItem.relationship,
+        relationshipKind: graphItem.relationshipKind,
+        source: 'teamwork-graph',
+        sources: [...new Set([...(jiraItem.sources ?? ['jira']), ...(graphItem.sources ?? ['teamwork-graph'])])],
+        evidenceReferences: graphItem.evidenceReferences,
+      };
+      continue;
+    }
+    if (merged.length >= BRIEFING_LIMITS.relatedWork) {
+      markPartial();
+      continue;
+    }
+    byId.set(normalizedId, merged.length);
+    merged.push(graphItem);
+  }
+  return merged;
 }
 
 /** Coordinates the Phase 1 repositories into one issue-view briefing. */
@@ -91,7 +165,7 @@ export async function buildIssueBriefing({ issueContext, repositories, generated
   let coveragePartial = issueData.coverage?.isPartial === true;
   const markPartial = () => { coveragePartial = true; };
   const resultIssueContext = boundedIssueContext(issueData.issueContext, markPartial);
-  const relatedWork = boundedRelatedWork(issueData.relatedWork, markPartial);
+  const jiraRelatedWork = boundedRelatedWork(issueData.relatedWork, markPartial);
   if (issueData.descriptionCharacterCount !== undefined &&
     (!Number.isSafeInteger(issueData.descriptionCharacterCount) || issueData.descriptionCharacterCount < 0 ||
       issueData.descriptionCharacterCount > 100)) {
@@ -102,6 +176,50 @@ export async function buildIssueBriefing({ issueContext, repositories, generated
     throw invalidRepositoryOutput();
   }
   const relatedWorkCount = issueData.relatedWorkCount ?? issueData.relatedWork.length;
+  let graphResult = {
+    items: [],
+    coverage: { state: 'not-configured', isPartial: false, pageCount: 0, resultCount: 0, pageLimit: BRIEFING_LIMITS.teamworkGraphPages },
+  };
+  if (repositories.teamworkGraphRepository && typeof repositories.teamworkGraphRepository.findForIssue === 'function') {
+    try {
+      const rawGraphResult = await repositories.teamworkGraphRepository.findForIssue({
+        issueContext: resultIssueContext,
+        siteId,
+        sourceIssueUrl: issueData.evidence[0]?.sourceUrl,
+      });
+      graphResult = validatedGraphResult(rawGraphResult, markPartial);
+    } catch (error) {
+      logTeamworkGraphBoundaryError(resultIssueContext, siteId, error);
+      // Graph is optional enrichment. Keep the Jira issue briefing available
+      // and make the failed source visible through coverage metadata.
+      graphResult = {
+        items: [],
+        coverage: { state: 'unavailable', isPartial: true, pageCount: 0, resultCount: 0, pageLimit: BRIEFING_LIMITS.teamworkGraphPages },
+      };
+      markPartial();
+    }
+  }
+  let boundedGraphItems = [];
+  try {
+    boundedGraphItems = boundedRelatedWork(graphResult.items, markPartial);
+  } catch (error) {
+    logTeamworkGraphBoundaryError(resultIssueContext, siteId, error);
+    graphResult = {
+      items: [],
+      coverage: { state: 'unavailable', isPartial: true, pageCount: 0, resultCount: 0, pageLimit: BRIEFING_LIMITS.teamworkGraphPages },
+    };
+    markPartial();
+  }
+  let graphMergeLimitReached = false;
+  const markGraphMergePartial = () => {
+    graphMergeLimitReached = true;
+    markPartial();
+  };
+  const relatedWork = mergeRelatedWork(jiraRelatedWork, boundedGraphItems, markGraphMergePartial);
+  const mergedRelatedWorkCount = Math.max(
+    relatedWorkCount,
+    relatedWork.length + (graphResult.coverage.state === 'partial' || graphMergeLimitReached ? 1 : 0),
+  );
   const historicalResult = await getHistoricalDecisions({
     issueData,
     siteId,
@@ -120,7 +238,7 @@ export async function buildIssueBriefing({ issueContext, repositories, generated
   if (historicalResult.coverage.isPartial) markPartial();
   const generatedRiskSignals = generateRiskSignals({
     relatedWork,
-    relatedWorkCount,
+    relatedWorkCount: mergedRelatedWorkCount,
     historicalDecisions,
     historicalDecisionCoverage: historicalResult.coverage,
     descriptionCharacterCount: issueData.descriptionCharacterCount ?? 0,
@@ -178,11 +296,21 @@ export async function buildIssueBriefing({ issueContext, repositories, generated
   const boundedGeneratedAt = generatedAt === undefined
     ? undefined
     : boundedText(generatedAt, 'generation timestamp', markPartial);
+  const coverageSource = graphResult.coverage.state === 'not-configured'
+    ? rawCoverage.source ?? 'Jira'
+    : 'Jira + Teamwork Graph';
   const coverage = {
-    source: boundedText(rawCoverage.source ?? 'Jira', 'coverage source', markPartial),
+    source: boundedText(coverageSource, 'coverage source', markPartial),
     isPartial: coveragePartial,
     relatedWorkLimit: BRIEFING_LIMITS.relatedWork,
     issueLinkTraversalLimit: BRIEFING_LIMITS.jiraIssueLinksToInspect,
+    teamworkGraph: {
+      state: graphResult.coverage.state,
+      isPartial: graphResult.coverage.isPartial,
+      pageCount: graphResult.coverage.pageCount,
+      resultCount: graphResult.coverage.resultCount,
+      pageLimit: BRIEFING_LIMITS.teamworkGraphPages,
+    },
     historicalDecisions: historicalResult.coverage,
   };
   coverage.isPartial = coveragePartial;

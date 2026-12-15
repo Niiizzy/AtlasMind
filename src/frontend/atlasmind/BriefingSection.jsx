@@ -9,6 +9,9 @@ function Item({ item, compact }) {
         {item.status ? ` - ${item.status}` : ''}
       </Text>
       {item.relationship && <Text>{item.relationship}</Text>}
+      {(item.sources?.length || item.source) && (
+        <Text>Source: {(item.sources ?? [item.source]).map((source) => source === 'teamwork-graph' ? 'Teamwork Graph' : 'Jira').join(', ')}</Text>
+      )}
       {item.decidedAt && <Text>Decided {item.decidedAt}</Text>}
       {item.summary && <Text>{item.summary}</Text>}
       {item.decision && <Text>{item.decision}</Text>}

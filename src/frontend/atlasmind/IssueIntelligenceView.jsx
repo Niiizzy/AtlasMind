@@ -5,9 +5,9 @@ import { BriefingSection } from './BriefingSection.jsx';
 import { useIssueIntelligence } from './use-issue-intelligence.js';
 
 const SECTION_EMPTY_MESSAGES = {
-  relatedWork: 'No linked Jira work was found for this issue.',
+  relatedWork: 'No linked Jira or Teamwork Graph work was found for this issue.',
   historicalDecisions: 'No accepted, rejected, or superseded decisions are associated with this issue or project.',
-  risks: 'No deterministic risk signals were identified from the available Jira issue and decision context.',
+  risks: 'No deterministic risk signals were identified from the available Jira issue, relationship, and decision context.',
   evidence: 'No Jira evidence references were returned.',
 };
 
@@ -83,7 +83,7 @@ export function IssueIntelligenceView({ compact = false }) {
         <Heading size="medium">AtlasMind</Heading>
         <Text>Organizational intelligence for {issueKey || briefing.issueContext.issueKey}</Text>
         <Text>{briefing.projectName}</Text>
-        <Text>Coverage: current issue and linked Jira work only.</Text>
+        <Text>Coverage: current Jira issue, Jira links, and Teamwork Graph relationships.</Text>
         <Text>{briefing.issueContext.issueType} · {briefing.issueContext.status}{briefing.issueContext.priority ? ` · ${briefing.issueContext.priority}` : ''}</Text>
         <Text>{briefing.issueContext.summary}</Text>
       </Stack>
@@ -91,6 +91,16 @@ export function IssueIntelligenceView({ compact = false }) {
       {briefing.coverage?.isPartial && (
         <SectionMessage appearance="information" title="Partial briefing coverage">
           <Text>One or more search limits or source checks were incomplete; displayed results may not include all related information.</Text>
+        </SectionMessage>
+      )}
+      {briefing.coverage?.teamworkGraph?.state === 'unavailable' && (
+        <SectionMessage appearance="warning" title="Teamwork Graph unavailable">
+          <Text>Graph relationships could not be retrieved. Jira issue intelligence remains available.</Text>
+        </SectionMessage>
+      )}
+      {briefing.coverage?.teamworkGraph?.state === 'empty-or-unreadable' && (
+        <SectionMessage appearance="information" title="No Teamwork Graph relationships returned">
+          <Text>No relationships were returned. An empty result can also mean the organization administrator has not granted the required Teamwork Graph scope.</Text>
         </SectionMessage>
       )}
 

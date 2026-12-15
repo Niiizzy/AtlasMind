@@ -91,6 +91,7 @@ function issueEvidence(issue, relationship, text) {
     id: `JIRA-${issue.id}`,
     label,
     sourceUrl,
+    source: 'jira',
     sourceType: 'Jira issue',
     summary,
     relationship,
@@ -120,6 +121,8 @@ function relatedIssue(link, direction, text) {
     title: summary,
     status,
     relationship,
+    source: 'jira',
+    sources: ['jira'],
     summary,
     evidenceReferences: [evidence],
   };

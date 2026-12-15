@@ -1,7 +1,7 @@
 import { appError } from '../../shared/errors.js';
 
 export class EvidenceReference {
-  constructor({ id, label, sourceUrl, sourceType = 'Atlassian', summary = '', relationship = '' } = {}) {
+  constructor({ id, label, sourceUrl, source = 'jira', sourceType = 'Atlassian', summary = '', relationship = '' } = {}) {
     let parsedUrl;
     try {
       parsedUrl = new URL(sourceUrl);
@@ -15,7 +15,10 @@ export class EvidenceReference {
     if (!id || !label) {
       throw appError('INVALID_EVIDENCE_REFERENCE', 'Evidence requires an ID and label.');
     }
+    if (!['jira', 'teamwork-graph'].includes(source)) {
+      throw appError('INVALID_EVIDENCE_REFERENCE', 'Evidence source provenance is invalid.');
+    }
 
-    Object.assign(this, { id, label, sourceUrl: parsedUrl.toString(), sourceType, summary, relationship });
+    Object.assign(this, { id, label, sourceUrl: parsedUrl.toString(), source, sourceType, summary, relationship });
   }
 }

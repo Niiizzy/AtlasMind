@@ -57,6 +57,41 @@ test('creates high blocked-work risk for Blocked and On Hold statuses', () => {
   assert.match(risks[0].rationale, /2 linked Jira work items/);
 });
 
+test('uses Teamwork Graph blocking relationships as evidence for Blocked Dependency risk', () => {
+  const graphEvidence = { ...evidence('ATLAS-2'), source: 'teamwork-graph' };
+  const risks = generateRiskSignals({
+    relatedWork: [{
+      id: 'ATLAS-2', title: 'Blocking issue', status: 'In Progress', relationship: 'Blocked by this issue',
+      relationshipKind: 'BLOCKED_BY', source: 'teamwork-graph', evidenceReferences: [graphEvidence],
+    }],
+    relatedWorkCount: 1,
+    historicalDecisions: [acceptedDecision],
+    descriptionCharacterCount: 100,
+  });
+
+  assert.equal(risks[0].title, 'Blocked Dependency');
+  assert.match(risks[0].rationale, /Teamwork Graph/);
+  assert.equal(risks[0].evidence[0].source, 'teamwork-graph');
+});
+
+test('does not count Graph-only work with unknown status as unfinished dependency evidence', () => {
+  const graphWork = Array.from({ length: 3 }, (_, index) => ({
+    id: `ATLAS-${index + 1}`,
+    title: 'Graph-discovered work',
+    status: '',
+    source: 'teamwork-graph',
+    evidenceReferences: [evidence(`ATLAS-${index + 1}`)],
+  }));
+  const risks = generateRiskSignals({
+    relatedWork: graphWork,
+    relatedWorkCount: graphWork.length,
+    historicalDecisions: [acceptedDecision],
+    descriptionCharacterCount: 100,
+  });
+
+  assert.equal(risks.some((risk) => risk.category === 'dependency'), false);
+});
+
 test('creates a medium decision-gap risk when no accepted decisions exist', () => {
   const risks = generateRiskSignals({
     relatedWork: work(1),

@@ -50,8 +50,19 @@ export function generateRiskSignals({
   const linkedCount = Number.isSafeInteger(relatedWorkCount) && relatedWorkCount >= 0
     ? relatedWorkCount
     : relatedWork.length;
-  const unfinished = relatedWork.filter((item) => !COMPLETED_STATUSES.has(normalizedStatus(item)));
-  const blocked = relatedWork.filter((item) => BLOCKED_STATUSES.has(normalizedStatus(item)));
+  const unfinished = relatedWork.filter((item) => {
+    const status = normalizedStatus(item);
+    // Unknown Graph-only status is not evidence that work is unfinished.
+    return status !== '' && !COMPLETED_STATUSES.has(status);
+  });
+  const blockedByStatus = relatedWork.filter((item) => BLOCKED_STATUSES.has(normalizedStatus(item)));
+  const blockedByGraphRelationship = relatedWork.filter((item) =>
+    item?.source === 'teamwork-graph' && ['BLOCKED_BY', 'BLOCKS'].includes(item.relationshipKind));
+  const blockedById = new Map();
+  for (const item of [...blockedByStatus, ...blockedByGraphRelationship]) {
+    blockedById.set(item.id, item);
+  }
+  const blocked = [...blockedById.values()];
   const acceptedCount = historicalDecisions.filter((decision) => decision?.status === 'accepted').length;
   const descriptionLength = Number.isSafeInteger(descriptionCharacterCount) && descriptionCharacterCount >= 0
     ? descriptionCharacterCount
@@ -67,9 +78,13 @@ export function generateRiskSignals({
   }
 
   if (blocked.length > 0) {
+    const graphBlockedCount = blockedByGraphRelationship.length;
+    const blockedRationale = blockedByStatus.length
+      ? `${blockedByStatus.length} linked Jira work item${blockedByStatus.length === 1 ? ' is' : 's are'} marked Blocked or On Hold.`
+      : `${graphBlockedCount} blocking relationship${graphBlockedCount === 1 ? ' was' : 's were'} identified by Teamwork Graph.`;
     risks.push(signal(
       'blocked-work', 'HIGH', 'Blocked Dependency',
-      `${blocked.length} linked Jira work item${blocked.length === 1 ? ' is' : 's are'} marked Blocked or On Hold.`,
+      blockedRationale,
       collectEvidence(blocked),
     ));
   }

@@ -110,6 +110,69 @@ test('buildIssueBriefing includes generated RiskSignal domain models in the brie
   assert.equal(typeof briefing.risks[0].rationale, 'string');
 });
 
+test('buildIssueBriefing merges Jira and Teamwork Graph work, deduplicates by key, and reports Graph coverage', async () => {
+  const jiraEvidence = {
+    id: 'JIRA-118', label: 'IDENT-118', sourceUrl: 'https://tenant.atlassian.net/browse/IDENT-118', source: 'jira',
+  };
+  const graphEvidence = {
+    id: 'TWG-IDENT-118', label: 'IDENT-118', sourceUrl: 'https://tenant.atlassian.net/browse/IDENT-118',
+    source: 'teamwork-graph', relationship: 'Blocked by this issue',
+  };
+  const graphEvidenceNew = {
+    id: 'TWG-IDENT-119', label: 'IDENT-119', sourceUrl: 'https://tenant.atlassian.net/browse/IDENT-119',
+    source: 'teamwork-graph', relationship: 'Parent of this issue',
+  };
+  const briefing = await buildIssueBriefing({
+    issueContext,
+    siteId: 'site-1',
+    repositories: {
+      issueRepository: { getForIssue: async () => ({
+        issueContext: { ...issueContext, issueId: '204' },
+        relatedWork: [{ id: 'IDENT-118', title: 'Jira linked issue', status: 'Open', relationship: 'relates to', evidenceReferences: [jiraEvidence] }],
+        relatedWorkCount: 1,
+        descriptionCharacterCount: 100,
+        evidence: [{ id: 'JIRA-204', label: 'IDENT-204', sourceUrl: 'https://tenant.atlassian.net/browse/IDENT-204' }],
+      }) },
+      teamworkGraphRepository: { findForIssue: async () => ({
+        items: [
+          { id: 'IDENT-118', title: 'Graph linked issue', status: '', relationship: 'Blocked by this issue', relationshipKind: 'BLOCKED_BY', source: 'teamwork-graph', evidenceReferences: [graphEvidence] },
+          { id: 'IDENT-119', title: 'Graph parent', status: '', relationship: 'Parent of this issue', relationshipKind: 'PARENT', source: 'teamwork-graph', evidenceReferences: [graphEvidenceNew] },
+        ],
+        coverage: { state: 'complete', isPartial: false, pageCount: 5, resultCount: 2 },
+      }) },
+    },
+  });
+
+  assert.equal(briefing.relatedWork.length, 2);
+  assert.deepEqual(briefing.relatedWork.map((item) => item.id), ['IDENT-118', 'IDENT-119']);
+  assert.equal(briefing.relatedWork[0].source, 'teamwork-graph');
+  assert.deepEqual(briefing.relatedWork[0].sources, ['jira', 'teamwork-graph']);
+  assert.equal(briefing.relatedWork[0].status, 'Open');
+  assert.equal(briefing.relatedWork[0].evidenceReferences[0].source, 'teamwork-graph');
+  assert.equal(briefing.relatedWork[1].source, 'teamwork-graph');
+  assert.equal(briefing.coverage.teamworkGraph.state, 'complete');
+  assert.equal(briefing.coverage.isPartial, false);
+});
+
+test('buildIssueBriefing stays available and reports unavailable Graph coverage after a Graph repository failure', async () => {
+  const briefing = await buildIssueBriefing({
+    issueContext,
+    siteId: 'site-1',
+    repositories: {
+      issueRepository: { getForIssue: async () => ({
+        issueContext: { ...issueContext, issueId: '204' },
+        relatedWork: [], relatedWorkCount: 0, descriptionCharacterCount: 100,
+        evidence: [{ id: 'JIRA-204', label: 'IDENT-204', sourceUrl: 'https://tenant.atlassian.net/browse/IDENT-204' }],
+      }) },
+      teamworkGraphRepository: { findForIssue: async () => { throw new Error('Graph transport failed'); } },
+    },
+  });
+
+  assert.equal(briefing.issueContext.issueKey, 'IDENT-204');
+  assert.equal(briefing.coverage.teamworkGraph.state, 'unavailable');
+  assert.equal(briefing.coverage.isPartial, true);
+});
+
 test('caps repository evidence fan-out and marks briefing coverage partial', async () => {
   const repositories = { issueRepository: { getForIssue: async () => ({
     issueContext: { issueKey: 'IDENT-204', projectKey: 'IDENT', projectName: 'Identity Modernization' },
