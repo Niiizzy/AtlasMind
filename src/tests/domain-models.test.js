@@ -5,6 +5,7 @@ import { DecisionRecord } from '../domain/models/DecisionRecord.js';
 import { EvidenceReference } from '../domain/models/EvidenceReference.js';
 import { ContextBriefing } from '../domain/models/ContextBriefing.js';
 import { RiskFinding } from '../domain/models/RiskFinding.js';
+import { RiskSignal } from '../domain/models/RiskSignal.js';
 import { Recommendation } from '../domain/models/Recommendation.js';
 import { BRIEFING_LIMITS } from '../shared/briefing-limits.js';
 
@@ -38,6 +39,28 @@ test('RiskFinding and Recommendation keep evidence-backed rationale', () => {
   assert.throws(() => new RiskFinding({ id: 'RISK-2', title: 'Unknown severity', severity: 'critical', rationale: 'Unsupported.' }));
   assert.throws(() => new RiskFinding({ id: 'RISK-3', title: 'Bad evidence', rationale: 'Evidence must be a list.', evidenceReferences: {} }));
   assert.throws(() => new Recommendation({ id: 'REC-2', title: 'Bad evidence', rationale: 'Evidence must be a list.', evidenceReferences: {} }));
+});
+
+test('RiskSignal validates its closed categories, uppercase severities, and bounded evidence', () => {
+  const evidence = new EvidenceReference({ id: 'E-1', label: 'ATM-1', sourceUrl: 'https://tenant.atlassian.net/browse/ATM-1' });
+  const risk = new RiskSignal({
+    id: 'risk-dependency', category: 'dependency', severity: 'HIGH',
+    title: 'Dependency Risk', rationale: 'Two linked items are unfinished.', evidence: [evidence],
+  });
+  assert.equal(risk.severity, 'HIGH');
+  assert.equal(risk.evidence[0].id, 'E-1');
+  assert.throws(() => new RiskSignal({
+    id: 'risk-x', category: 'unknown', severity: 'HIGH', title: 'Risk', rationale: 'Bad category.',
+  }), { code: 'INVALID_RISK_SIGNAL' });
+  assert.throws(() => new RiskSignal({
+    id: 'risk-x', category: 'dependency', severity: 'high', title: 'Risk', rationale: 'Bad severity.',
+  }), { code: 'INVALID_RISK_SIGNAL' });
+  assert.throws(() => new RiskSignal({
+    id: 'risk-x', category: 'dependency', severity: 'HIGH', title: 'Risk', rationale: 'Too much evidence.',
+    evidence: Array.from({ length: BRIEFING_LIMITS.evidencePerRiskSignal + 1 }, (_, index) => new EvidenceReference({
+      id: `E-${index}`, label: `E-${index}`, sourceUrl: `https://tenant.atlassian.net/browse/ATM-${index}`,
+    })),
+  }), { code: 'INVALID_RISK_SIGNAL' });
 });
 
 test('ContextBriefing requires all user-facing sections', () => {
@@ -75,6 +98,13 @@ test('ContextBriefing rejects response arrays and strings above the declared bou
     ...common,
     relatedWork: [],
     evidence: Array.from({ length: BRIEFING_LIMITS.evidenceReferences + 1 }, (_, index) => ({ id: `E-${index}` })),
+  }), { code: 'INVALID_BRIEFING_DATA' });
+  assert.throws(() => new ContextBriefing({
+    ...common,
+    relatedWork: [],
+    risks: Array.from({ length: BRIEFING_LIMITS.riskSignals + 1 }, (_, index) => new RiskSignal({
+      id: `risk-${index}`, category: 'dependency', severity: 'HIGH', title: 'Risk', rationale: 'Bounded risk.',
+    })),
   }), { code: 'INVALID_BRIEFING_DATA' });
 });
 

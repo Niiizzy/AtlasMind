@@ -5,6 +5,8 @@ import { normalizeIssueContext } from '../normalize-issue-context.js';
 import { generateRecommendations } from './generateRecommendations.js';
 import { BRIEFING_LIMITS, truncateBriefingText } from '../../shared/briefing-limits.js';
 import { getHistoricalDecisions } from './getHistoricalDecisions.js';
+import { generateRiskSignals } from './generateRiskSignals.js';
+import { RiskSignal } from '../../domain/models/RiskSignal.js';
 
 function invalidRepositoryOutput() {
   const error = new Error('The Jira repository returned invalid briefing data.');
@@ -90,6 +92,16 @@ export async function buildIssueBriefing({ issueContext, repositories, generated
   const markPartial = () => { coveragePartial = true; };
   const resultIssueContext = boundedIssueContext(issueData.issueContext, markPartial);
   const relatedWork = boundedRelatedWork(issueData.relatedWork, markPartial);
+  if (issueData.descriptionCharacterCount !== undefined &&
+    (!Number.isSafeInteger(issueData.descriptionCharacterCount) || issueData.descriptionCharacterCount < 0 ||
+      issueData.descriptionCharacterCount > 100)) {
+    throw invalidRepositoryOutput();
+  }
+  if (issueData.relatedWorkCount !== undefined &&
+    (!Number.isSafeInteger(issueData.relatedWorkCount) || issueData.relatedWorkCount < 0)) {
+    throw invalidRepositoryOutput();
+  }
+  const relatedWorkCount = issueData.relatedWorkCount ?? issueData.relatedWork.length;
   const historicalResult = await getHistoricalDecisions({
     issueData,
     siteId,
@@ -106,7 +118,22 @@ export async function buildIssueBriefing({ issueContext, repositories, generated
     evidenceReferences: item.evidenceReferences.slice(0, 1).map((reference) => boundedEvidence(reference, markPartial)),
   }));
   if (historicalResult.coverage.isPartial) markPartial();
-  const risks = [];
+  const generatedRiskSignals = generateRiskSignals({
+    relatedWork,
+    relatedWorkCount,
+    historicalDecisions,
+    historicalDecisionCoverage: historicalResult.coverage,
+    descriptionCharacterCount: issueData.descriptionCharacterCount ?? 0,
+    currentIssueEvidence: issueData.evidence.slice(0, 1),
+  });
+  if (generatedRiskSignals.length > BRIEFING_LIMITS.riskSignals) markPartial();
+  const risks = generatedRiskSignals.slice(0, BRIEFING_LIMITS.riskSignals).map((risk) => new RiskSignal({
+    ...risk,
+    title: boundedText(risk.title, 'risk title', markPartial),
+    rationale: boundedText(risk.rationale, 'risk rationale', markPartial),
+    evidence: risk.evidence.slice(0, BRIEFING_LIMITS.evidencePerRiskSignal)
+      .map((reference) => boundedEvidence(reference, markPartial)),
+  }));
   const rawRecommendations = generateRecommendations({ issueContext: context, relatedWork, historicalDecisions, risks });
   if (rawRecommendations.length > BRIEFING_LIMITS.recommendations) markPartial();
   const recommendations = rawRecommendations.slice(0, BRIEFING_LIMITS.recommendations).map((item) => {

@@ -7,7 +7,7 @@ import { useIssueIntelligence } from './use-issue-intelligence.js';
 const SECTION_EMPTY_MESSAGES = {
   relatedWork: 'No linked Jira work was found for this issue.',
   historicalDecisions: 'No accepted, rejected, or superseded decisions are associated with this issue or project.',
-  risks: 'No risk signals are available from this issue context.',
+  risks: 'No deterministic risk signals were identified from the available Jira issue and decision context.',
   evidence: 'No Jira evidence references were returned.',
 };
 

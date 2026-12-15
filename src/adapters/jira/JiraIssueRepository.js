@@ -3,9 +3,42 @@ import { EvidenceReference } from '../../domain/models/EvidenceReference.js';
 import { IssueContext } from '../../domain/models/IssueContext.js';
 import { BRIEFING_LIMITS, truncateBriefingText } from '../../shared/briefing-limits.js';
 
-const ISSUE_FIELDS = 'summary,status,issuetype,priority,project,issuelinks';
+const ISSUE_FIELDS = 'summary,description,status,issuetype,priority,project,issuelinks';
 const MAX_RELATED_WORK = BRIEFING_LIMITS.relatedWork;
 const ISSUE_KEY_PATTERN = /^[A-Z][A-Z0-9_]{0,99}-\d{1,10}$/;
+const DESCRIPTION_CHARACTER_THRESHOLD = 100;
+const MAX_DESCRIPTION_NODES = 1000;
+const MAX_DESCRIPTION_DEPTH = 16;
+
+/** Counts only enough Jira description text to evaluate the 100-character rule. */
+function descriptionCharacterCount(description) {
+  let count = 0;
+  let visited = 0;
+
+  function visit(value, depth = 0) {
+    if (count >= DESCRIPTION_CHARACTER_THRESHOLD || visited >= MAX_DESCRIPTION_NODES || depth > MAX_DESCRIPTION_DEPTH) return;
+    visited += 1;
+    if (typeof value === 'string') {
+      count = Math.min(DESCRIPTION_CHARACTER_THRESHOLD, count + value.length);
+      return;
+    }
+    if (!value || typeof value !== 'object') return;
+    if (Array.isArray(value)) {
+      for (let index = 0; index < value.length && count < DESCRIPTION_CHARACTER_THRESHOLD && visited < MAX_DESCRIPTION_NODES; index += 1) {
+        visit(value[index], depth + 1);
+      }
+      return;
+    }
+
+    if (typeof value.text === 'string') {
+      count = Math.min(DESCRIPTION_CHARACTER_THRESHOLD, count + value.text.length);
+    }
+    if (Array.isArray(value.content)) visit(value.content, depth + 1);
+  }
+
+  visit(description);
+  return count;
+}
 
 function jiraText(value, field, maxCharacters = BRIEFING_LIMITS.textCharacters) {
   if (typeof value !== 'string') {
@@ -176,6 +209,8 @@ export class JiraIssueRepository {
         priority,
       }),
       relatedWork,
+      relatedWorkCount: relatedWork.length + (relatedWorkLimitReached ? 1 : 0),
+      descriptionCharacterCount: descriptionCharacterCount(fields.description),
       evidence: [currentEvidence, ...relatedWork.map((item) => item.evidenceReferences[0])],
       coverage: {
         source: 'Jira',

@@ -38,16 +38,40 @@ test('recommendation generation provides a general review or no action when appr
 });
 
 test('buildIssueBriefing combines all repositories into a complete briefing', async () => {
-  const repositories = { issueRepository: { getForIssue: async () => ({
+  const issueData = {
     issueContext: { ...issueContext, status: 'In Progress', issueType: 'Story', priority: 'High' },
-    relatedWork: [{ id: 'IDENT-118', title: 'Related work', evidenceReferences: [] }],
-    evidence: [],
-  }) } };
-  const briefing = await buildIssueBriefing({ issueContext, repositories });
+    relatedWork: [{ id: 'IDENT-118', title: 'Related work', status: 'Done', evidenceReferences: [] }],
+    relatedWorkCount: 1,
+    descriptionCharacterCount: 100,
+    evidence: [{ id: 'JIRA-204', label: 'IDENT-204', sourceUrl: 'https://tenant.atlassian.net/browse/IDENT-204' }],
+  };
+  const acceptedRecord = {
+    id: 'DEC-1', siteId: 'site-1', status: 'accepted', version: 1,
+    title: 'Approved direction', statement: 'Proceed with the approved direction.',
+    createdAt: '2026-12-14T12:00:00.000Z', updatedAt: '2026-12-14T12:00:00.000Z',
+    evidenceReferences: [{
+      id: 'JIRA-204', sourceProduct: 'jira', sourceType: 'Jira issue', sourceId: 'IDENT-204',
+      relationship: 'decision-context',
+    }],
+  };
+  const association = {
+    siteId: 'site-1', decisionId: 'DEC-1', issueKey: 'IDENT-204', projectKey: 'IDENT',
+    targetType: 'issue', status: 'accepted', decisionVersion: 1,
+    decisionUpdatedAt: acceptedRecord.updatedAt, sourceEvidenceReferenceId: 'JIRA-204',
+  };
+  const repositories = {
+    issueRepository: { getForIssue: async () => issueData },
+    decisionRepository: { getById: async () => acceptedRecord },
+    associationRepository: { search: async (query) => ({
+      associations: query.selectorType === 'issue' && query.status === 'accepted' ? [association] : [],
+      coverage: { isPartial: false },
+    }) },
+  };
+  const briefing = await buildIssueBriefing({ issueContext, repositories, siteId: 'site-1' });
 
   assert.equal(briefing.projectName, 'Identity Modernization');
   assert.ok(briefing.relatedWork.length > 0);
-  assert.equal(briefing.historicalDecisions.length, 0);
+  assert.equal(briefing.historicalDecisions.length, 1);
   assert.equal(briefing.risks.length, 0);
   assert.ok(briefing.recommendations.length > 0);
   assert.equal(briefing.issueContext.status, 'In Progress');
@@ -64,6 +88,26 @@ test('buildIssueBriefing requires repositories and normalizes plain issue contex
     }) } },
   });
   assert.equal(briefing.issueContext.issueKey, 'IDENT-204');
+});
+
+test('buildIssueBriefing includes generated RiskSignal domain models in the briefing', async () => {
+  const briefing = await buildIssueBriefing({
+    issueContext,
+    repositories: { issueRepository: { getForIssue: async () => ({
+      issueContext: { issueKey: 'IDENT-204', projectKey: 'IDENT', projectName: 'Identity Modernization' },
+      relatedWorkCount: 3,
+      descriptionCharacterCount: 100,
+      relatedWork: ['Open', 'In Progress', 'Done'].map((status, index) => ({
+        id: `IDENT-${300 + index}`, title: 'Linked task', status,
+        evidenceReferences: [],
+      })),
+      evidence: [],
+    }) } },
+  });
+
+  assert.deepEqual(briefing.risks.map((risk) => risk.title), ['Dependency Risk']);
+  assert.equal(briefing.risks[0].severity, 'HIGH');
+  assert.equal(typeof briefing.risks[0].rationale, 'string');
 });
 
 test('caps repository evidence fan-out and marks briefing coverage partial', async () => {

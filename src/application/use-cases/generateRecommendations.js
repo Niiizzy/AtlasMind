@@ -2,6 +2,7 @@ import { Recommendation } from '../../domain/models/Recommendation.js';
 
 export function generateRecommendations({ risks = [], relatedWork = [], historicalDecisions = [] } = {}) {
   const approvalRisk = risks.find((risk) => risk.id === 'RISK-IAM-APPROVAL');
+  const riskEvidence = (risk) => risk.evidenceReferences ?? risk.evidence ?? [];
 
   if (approvalRisk) {
     return [new Recommendation({
@@ -10,7 +11,7 @@ export function generateRecommendations({ risks = [], relatedWork = [], historic
       rationale: 'Confirm approval ownership and timing before committing to a launch plan.',
       ownerTeam: 'Identity and Access Management',
       priority: 'high',
-      evidenceReferences: approvalRisk.evidenceReferences,
+      evidenceReferences: riskEvidence(approvalRisk),
     })];
   }
 
@@ -22,7 +23,7 @@ export function generateRecommendations({ risks = [], relatedWork = [], historic
       ownerTeam: 'Current delivery team',
       priority: 'normal',
       evidenceReferences: [
-        ...risks.flatMap((risk) => risk.evidenceReferences),
+        ...risks.flatMap(riskEvidence),
         ...historicalDecisions.flatMap((decision) => decision.evidenceReferences),
       ],
     })];

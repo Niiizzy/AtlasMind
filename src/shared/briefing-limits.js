@@ -10,8 +10,10 @@ export const BRIEFING_LIMITS = Object.freeze({
   relatedWork: 10,
   evidenceReferences: 11, // The current issue plus one source for each linked issue.
   recommendations: 3,
+  riskSignals: 5,
   evidencePerRelatedWorkItem: 1,
   evidencePerRecommendation: 3,
+  evidencePerRiskSignal: 3,
   textCharacters: 512,
   evidenceUrlCharacters: 2048,
   serializedBytes: 64 * 1024,
@@ -32,7 +34,7 @@ export function assertBriefingWithinBounds(briefing) {
   const arrayLimits = {
     relatedWork: BRIEFING_LIMITS.relatedWork,
     historicalDecisions: BRIEFING_LIMITS.relatedWork,
-    risks: BRIEFING_LIMITS.relatedWork,
+    risks: BRIEFING_LIMITS.riskSignals,
     recommendations: BRIEFING_LIMITS.recommendations,
     evidence: BRIEFING_LIMITS.evidenceReferences,
     evidenceReferences: BRIEFING_LIMITS.evidenceReferences,

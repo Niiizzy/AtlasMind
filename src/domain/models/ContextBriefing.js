@@ -1,5 +1,6 @@
 import { appError } from '../../shared/errors.js';
 import { assertBriefingWithinBounds, BRIEFING_LIMITS } from '../../shared/briefing-limits.js';
+import { RiskSignal } from './RiskSignal.js';
 
 const REQUIRED_LISTS = ['relatedWork', 'historicalDecisions', 'risks', 'recommendations', 'evidence'];
 
@@ -13,13 +14,15 @@ export class ContextBriefing {
     if (
       relatedWork.length > BRIEFING_LIMITS.relatedWork ||
       historicalDecisions.length > BRIEFING_LIMITS.relatedWork ||
-      risks.length > BRIEFING_LIMITS.relatedWork ||
+      risks.length > BRIEFING_LIMITS.riskSignals ||
       recommendations.length > BRIEFING_LIMITS.recommendations ||
       evidence.length > BRIEFING_LIMITS.evidenceReferences ||
       !relatedWork.every((item) => Array.isArray(item?.evidenceReferences) &&
         item.evidenceReferences.length <= BRIEFING_LIMITS.evidencePerRelatedWorkItem) ||
       !recommendations.every((item) => Array.isArray(item?.evidenceReferences) &&
-        item.evidenceReferences.length <= BRIEFING_LIMITS.evidencePerRecommendation)
+        item.evidenceReferences.length <= BRIEFING_LIMITS.evidencePerRecommendation) ||
+      !risks.every((risk) => risk instanceof RiskSignal && Array.isArray(risk.evidence) &&
+        risk.evidence.length <= BRIEFING_LIMITS.evidencePerRiskSignal)
     ) {
       throw appError('INVALID_BRIEFING_DATA', 'Context briefing exceeds its supported section limits.');
     }

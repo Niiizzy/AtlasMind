@@ -18,7 +18,7 @@ function Item({ item, compact }) {
       {!compact && (item.sourceUrl || item.url) && (
         <Link href={item.sourceUrl || item.url} openNewTab>{item.id || item.label || 'Open source'}</Link>
       )}
-      {!compact && item.evidenceReferences?.slice(0, 1).map((reference) => (
+      {!compact && (item.evidence ?? item.evidenceReferences)?.slice(0, item.evidence ? 3 : 1).map((reference) => (
         <Link key={reference.id} href={reference.sourceUrl} openNewTab>
           {reference.label || reference.id || 'Open verified Jira evidence'}
         </Link>

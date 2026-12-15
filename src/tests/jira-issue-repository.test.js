@@ -13,6 +13,11 @@ const issueResponse = {
     issuetype: { name: 'Story' },
     priority: { name: 'High' },
     project: { key: 'IDENT', name: 'Identity Modernization' },
+    description: {
+      type: 'doc',
+      version: 1,
+      content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Current issue description provides more than one hundred characters of enough context for a bounded deterministic requirements check.' }] }],
+    },
     issuelinks: [{
       type: { inward: 'is blocked by', outward: 'blocks' },
       outwardIssue: {
@@ -50,10 +55,22 @@ test('retrieves the platform-selected Jira issue and attributes sources to real 
   assert.deepEqual(calledOptions.headers, { Accept: 'application/json' });
   assert.equal(result.issueContext.summary, 'Modernize identity recovery');
   assert.equal(result.issueContext.status, 'In Progress');
+  assert.equal(result.descriptionCharacterCount, 100);
+  assert.match(ISSUE_FIELDS, /description/);
   assert.equal(result.relatedWork[0].id, 'IDENT-205');
   assert.equal(result.coverage.isPartial, false);
   assert.equal(result.evidence[0].sourceUrl, 'https://tenant.atlassian.net/browse/IDENT-204');
   assert.equal(result.evidence[1].sourceUrl, 'https://tenant.atlassian.net/browse/IDENT-205');
+});
+
+test('reports zero description characters when the Jira description is absent', async () => {
+  const withoutDescription = structuredClone(issueResponse);
+  delete withoutDescription.fields.description;
+  const repository = makeRepository(async () => response(200, withoutDescription));
+
+  const result = await repository.getForIssue({ issueKey: 'IDENT-204' });
+
+  assert.equal(result.descriptionCharacterCount, 0);
 });
 
 test('bounds related work and marks the briefing as partial when the limit is exceeded', async () => {
