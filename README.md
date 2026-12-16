@@ -14,13 +14,8 @@
 | --- | --- |
 | **Source code (GitHub)** | [github.com/Niiizzy/AtlasMind](https://github.com/Niiizzy/AtlasMind) |
 | **Install AtlasMind (live)** | [Installation link](https://developer.atlassian.com/console/install/c69b6992-d9cd-4fe7-b7b0-b7cac0b934ea?signature=AYABeEboIlP%2FF9wa1xYoJbzEHnwAAAADAAdhd3Mta21zAEthcm46YXdzOmttczp1cy13ZXN0LTI6NzA5NTg3ODM1MjQzOmtleS83MDVlZDY3MC1mNTdjLTQxYjUtOWY5Yi1lM2YyZGNjMTQ2ZTcAuAECAQB4CxqLTo9l4lqXuFjNim1xJM%2Bp%2F3TVP9xHS2BrU5DRRucBcxyQXB9AbrA3%2B2uvgG1qfQAAAH4wfAYJKoZIhvcNAQcGoG8wbQIBADBoBgkqhkiG9w0BBwEwHgYJYIZIAWUDBAEuMBEEDIaxNcQ7lENBqW5guwIBEIA7hqq9yxS6Tdz9CHWFi2ZL51jXZZCA1lVoukinRWpnRykKJUksh8vfqD8JxNOdr2fIlWv47%2FTvxTLKZa0AB2F3cy1rbXMAS2Fybjphd3M6a21zOmV1LXdlc3QtMTo3MDk1ODc4MzUyNDM6a2V5LzQ2MzBjZTZiLTAwYzMtNGRlMi04NzdiLTYyN2UyMDYwZTVjYwC4AQICAHi9bVMAkme4qVQX1fQHo6ePw3H40A7cGfz7yrmSfBWMXgEfMTVQJVqFwrLSsv8%2FxXMPAAAAfjB8BgkqhkiG9w0BBwagbzBtAgEAMGgGCSqGSIb3DQEHATAeBglghkgBZQMEAS4wEQQMDLr5kpt5Azaue0VGAgEQgDtAuNQV8zp2Dqk5uzp9qKOsCeOam3IWVM1ak56xS94MiDK8WZzH8%2BfJvc3V5%2FBrvKnsao4zsGM4fmnmPgAHYXdzLWttcwBLYXJuOmF3czprbXM6dXMtZWFzdC0xOjcwOTU4NzgzNTI0MzprZXkvNmMxMjBiYTAtNGNkNS00OTg1LWI4MmUtNDBhMDQ5NTJjYzU3ALgBAgIAeDYASx0XCjkny4iLV6vz%2BKtEGSGT6kdt0QRpkn6D%2FlVEAQOu%2BIFu1LXoofAEOz%2BJsaYAAAB%2BMHwGCSqGSIb3DQEHBqBvMG0CAQAwaAYJKoZIhvcNAQcBMB4GCWCGSAFlAwQBLjARBAy8GmaEivQoInIj2U8CARCAOzPnwaFDchlCHTVJeYoUOcKWmEx%2BoSOojsnNdVjLWS8gbnBVwO06Dfhj1WUSlF6ARgyxuriBhE9G288GAgAAAAAMAAAQAAAAAAAAAAAAAAAAAFm9n7Gewgr2dvApyndLJLP%2F%2F%2F%2F%2FAAAAAQAAAAAAAAAAAAAAAQAAADKt8AtRq2INar%2FQSwvb7D4X3C3RH9PDSXQ6vOW%2F7mmMQI9cdSPJWUHcdSC0lRMMSREYYXQ%2FZuqQ2DikJMWHAQnqQnU%3D&product=jira) |
-| Codegeist submission README | [README-CODEGEIST.md](README-CODEGEIST.md) |
 | Architecture diagram | [architecture-diagram.md](architecture-diagram.md) |
 | Demo scenarios | [demo-scenarios.md](demo-scenarios.md) |
-| Screenshot plan | [SCREENSHOTS.md](SCREENSHOTS.md) |
-| Demo video script (5 min) | [VIDEO-SCRIPT.md](VIDEO-SCRIPT.md) |
-| Jira demo data setup | [JIRA-DEMO-DATA.md](JIRA-DEMO-DATA.md) |
-| Submission text | [SUBMISSION-TEXT.md](SUBMISSION-TEXT.md) |
 
 ---
 
@@ -85,7 +80,7 @@ Open any issue and look for the **AtlasMind Issue Intelligence** panel on the ri
 | A dependency appears in **Related Work** | Teamwork Graph is connected. |
 | An **Executive Narrative** is shown | The Forge LLM (or the deterministic fallback) is active. |
 
-For a full end-to-end check, set up the four demo issues in [JIRA-DEMO-DATA.md](JIRA-DEMO-DATA.md).
+For a full end-to-end check, work through the demo scenarios below and confirm each issue's Executive Brief matches its expected health.
 
 ---
 
