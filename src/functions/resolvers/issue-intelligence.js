@@ -84,16 +84,18 @@ function safely(name, resolve, allowedPayloadKeys) {
 
 /**
  * Exposes transport-independent handlers so resolver behavior can be tested
- * without Forge runtime services.
+ * without Forge runtime services. `narrativeProviders` are the optional
+ * Executive Narrative providers (for example the Forge LLM); the deterministic
+ * generator always remains the fallback inside `buildIssueBriefing`.
  */
-export function createIssueIntelligenceResolvers(repositories) {
+export function createIssueIntelligenceResolvers(repositories, { narrativeProviders } = {}) {
   return {
     getIssueBriefing: safely('getIssueBriefing', (issueContext, request) => {
       const siteId = request.context?.cloudId;
       if (repositories.decisionRepository && (typeof siteId !== 'string' || !siteId.trim())) {
         throw Object.assign(new Error('A trusted Jira site context is required.'), { code: 'INVALID_ISSUE_CONTEXT' });
       }
-      return buildIssueBriefing({ issueContext, repositories, siteId });
+      return buildIssueBriefing({ issueContext, repositories, siteId, narrativeProviders });
     }, BRIEFING_PAYLOAD_KEYS),
     captureDecision: safely('captureDecision', (issueContext, request) => captureDecision({
       issueContext,

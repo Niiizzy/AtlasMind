@@ -7,6 +7,7 @@ import { ContextBriefing } from '../domain/models/ContextBriefing.js';
 import { RiskFinding } from '../domain/models/RiskFinding.js';
 import { RiskSignal } from '../domain/models/RiskSignal.js';
 import { Recommendation } from '../domain/models/Recommendation.js';
+import { ExecutiveBrief } from '../domain/models/ExecutiveBrief.js';
 import { BRIEFING_LIMITS } from '../shared/briefing-limits.js';
 
 test('IssueContext validates and retains the current Jira identity', () => {
@@ -139,4 +140,41 @@ test('ContextBriefing rejects a serialized response above the byte budget', () =
     })),
     evidence: Array.from({ length: BRIEFING_LIMITS.evidenceReferences }, (_, index) => makeEvidence(index + 100)),
   }), { code: 'INVALID_BRIEFING_DATA' });
+});
+
+test('ExecutiveBrief validates its health, schedule, counts, and next action', () => {
+  const brief = new ExecutiveBrief({
+    projectHealth: 'HIGH RISK',
+    dependencyCount: 2,
+    historicalDecisionCount: 1,
+    scheduleStatus: 'AT RISK',
+    recommendedNextAction: 'Unblock dependent work',
+  });
+  assert.equal(brief.projectHealth, 'HIGH RISK');
+  assert.equal(brief.dependencyCount, 2);
+  assert.equal(brief.scheduleStatus, 'AT RISK');
+
+  assert.throws(() => new ExecutiveBrief({ projectHealth: 'UNKNOWN', scheduleStatus: 'ON TRACK', recommendedNextAction: 'Do it' }), { code: 'INVALID_EXECUTIVE_BRIEF' });
+  assert.throws(() => new ExecutiveBrief({ projectHealth: 'LOW RISK', scheduleStatus: 'SOON', recommendedNextAction: 'Do it' }), { code: 'INVALID_EXECUTIVE_BRIEF' });
+  assert.throws(() => new ExecutiveBrief({ projectHealth: 'LOW RISK', scheduleStatus: 'ON TRACK', dependencyCount: -1, recommendedNextAction: 'Do it' }), { code: 'INVALID_EXECUTIVE_BRIEF' });
+  assert.throws(() => new ExecutiveBrief({ projectHealth: 'LOW RISK', scheduleStatus: 'ON TRACK', historicalDecisionCount: 1.5, recommendedNextAction: 'Do it' }), { code: 'INVALID_EXECUTIVE_BRIEF' });
+  assert.throws(() => new ExecutiveBrief({ projectHealth: 'LOW RISK', scheduleStatus: 'ON TRACK', recommendedNextAction: '   ' }), { code: 'INVALID_EXECUTIVE_BRIEF' });
+});
+
+test('ContextBriefing accepts a valid executive brief and rejects a malformed one', () => {
+  const common = {
+    issueContext: new IssueContext({ issueKey: 'IDENT-204' }),
+    relatedWork: [],
+    historicalDecisions: [],
+    risks: [],
+    recommendations: [],
+    evidence: [],
+  };
+  const brief = new ExecutiveBrief({
+    projectHealth: 'LOW RISK', scheduleStatus: 'ON TRACK', recommendedNextAction: 'Review the linked delivery context before planning',
+  });
+  const briefing = new ContextBriefing({ ...common, executiveBrief: brief });
+  assert.equal(briefing.executiveBrief, brief);
+
+  assert.throws(() => new ContextBriefing({ ...common, executiveBrief: { projectHealth: 'LOW RISK' } }), { code: 'INVALID_BRIEFING_DATA' });
 });

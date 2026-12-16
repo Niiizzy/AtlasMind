@@ -12,6 +12,8 @@ export function resolverError(error) {
     INVALID_INPUT: 'AtlasMind received invalid input. Reload the Jira issue and try again.',
     INVALID_ISSUE_CONTEXT: 'AtlasMind could not identify this Jira issue. Reload the issue and try again.',
     INVALID_BRIEFING_DATA: 'AtlasMind received incomplete issue intelligence. Try again shortly.',
+    INVALID_EXECUTIVE_BRIEF: 'AtlasMind could not summarize this issue. Try again shortly.',
+    INVALID_EXECUTIVE_NARRATIVE: 'AtlasMind could not describe this issue in plain language. Try again shortly.',
     REPOSITORY_UNAVAILABLE: 'AtlasMind issue intelligence is temporarily unavailable. Try again shortly.',
     INVALID_JIRA_RESPONSE: 'Jira returned incomplete issue details. Try again shortly.',
     NOT_FOUND_OR_HIDDEN: 'This issue was not found or is not visible to you.',

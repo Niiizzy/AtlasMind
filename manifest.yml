@@ -10,6 +10,10 @@ modules:
   function:
     - key: issue-intel-resolver
       handler: jira-issue-intelligence.handler
+  llm:
+    - key: atlasmind-llm
+      model:
+        - claude
 resources:
   - key: atlasmind-ui
     path: src/frontend/atlasmind

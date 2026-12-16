@@ -12,9 +12,14 @@ const MAX_EVIDENCE = BRIEFING_LIMITS.evidencePerRecommendation;
  * deterministic and need no AI or external service to run.
  *
  * Array order is the priority order required by Recommendation Intelligence v2:
- * blocked work, overdue work, missing due dates, unresolved dependencies,
- * decision gaps, then the remaining signals. Rules are evaluated in this fixed
- * order, so a given briefing always yields the same recommendations.
+ * blocked work, overdue work, dependency risk, requirements ambiguity, decision
+ * gaps, missing due dates, then the remaining signals. Rules are evaluated in
+ * this fixed order, so a given briefing always yields the same recommendations.
+ *
+ * Severity only labels a recommendation ("high"/"medium"/"low"); it never
+ * changes this ordering. A lower-severity signal therefore cannot outrank a
+ * higher-priority category — a LOW "no due date" never precedes a MEDIUM
+ * requirements gap.
  */
 const RECOMMENDATION_RULES = Object.freeze([
   // Priority 1: blocked work.
@@ -40,15 +45,7 @@ const RECOMMENDATION_RULES = Object.freeze([
     ownerTeam: 'Delivery team',
     action: 'Re-plan or escalate the overdue issue and agree a new completion date.',
   },
-  // Priority 3: missing due dates.
-  {
-    category: 'missing-due-date',
-    id: 'rec-set-due-date',
-    title: 'Set a delivery due date',
-    ownerTeam: 'Delivery lead',
-    action: 'Assign a due date so the issue can be tracked against a delivery window.',
-  },
-  // Priority 4: unresolved dependencies.
+  // Priority 3: dependency risk.
   {
     category: 'dependency',
     id: 'rec-resolve-linked-dependencies',
@@ -63,6 +60,14 @@ const RECOMMENDATION_RULES = Object.freeze([
     ownerTeam: 'Delivery team',
     action: 'Address related work that is already past its due date.',
   },
+  // Priority 4: requirements ambiguity.
+  {
+    category: 'requirements',
+    id: 'rec-clarify-requirements',
+    title: 'Clarify requirements',
+    ownerTeam: 'Product owner',
+    action: 'Close the description gap before implementation starts.',
+  },
   // Priority 5: decision gaps.
   {
     category: 'decision-gap',
@@ -71,6 +76,14 @@ const RECOMMENDATION_RULES = Object.freeze([
     ownerTeam: 'Decision owners',
     action: 'Capture the accepted decision that planning currently depends on.',
   },
+  // Priority 6: missing due dates (lowest-severity scheduling signal).
+  {
+    category: 'missing-due-date',
+    id: 'rec-set-due-date',
+    title: 'Set a delivery due date',
+    ownerTeam: 'Delivery lead',
+    action: 'Assign a due date so the issue can be tracked against a delivery window.',
+  },
   // Remaining, lower-priority signals.
   {
     category: 'imminent-deadline',
@@ -78,13 +91,6 @@ const RECOMMENDATION_RULES = Object.freeze([
     title: 'Protect the imminent deadline',
     ownerTeam: 'Delivery team',
     action: 'Focus effort on the near-term due date or renegotiate it explicitly.',
-  },
-  {
-    category: 'requirements',
-    id: 'rec-clarify-requirements',
-    title: 'Clarify requirements',
-    ownerTeam: 'Product owner',
-    action: 'Close the description gap before implementation starts.',
   },
   {
     category: 'coordination',

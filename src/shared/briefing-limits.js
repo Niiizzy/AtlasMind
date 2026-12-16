@@ -11,8 +11,8 @@ export const BRIEFING_LIMITS = Object.freeze({
   relatedWork: 10,
   evidenceReferences: 11, // The current issue plus one source for each linked issue.
   // Recommendation Intelligence v2 surfaces one recommendation per priority
-  // signal (blocked, overdue, missing due date, dependency, decision gap), so
-  // the budget must be able to hold all five.
+  // signal (blocked, overdue, dependency, requirements, decision gap), so the
+  // budget must be able to hold all five.
   recommendations: 5,
   riskSignals: 10,
   evidencePerRelatedWorkItem: 1,

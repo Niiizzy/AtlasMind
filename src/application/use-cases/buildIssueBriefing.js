@@ -3,6 +3,8 @@ import { EvidenceReference } from '../../domain/models/EvidenceReference.js';
 import { IssueContext } from '../../domain/models/IssueContext.js';
 import { normalizeIssueContext } from '../normalize-issue-context.js';
 import { generateRecommendations } from './generateRecommendations.js';
+import { generateExecutiveBrief } from './generateExecutiveBrief.js';
+import { resolveExecutiveNarrative } from './resolveExecutiveNarrative.js';
 import { BRIEFING_LIMITS, truncateBriefingText } from '../../shared/briefing-limits.js';
 import { getHistoricalDecisions } from './getHistoricalDecisions.js';
 import { generateRiskSignals } from './generateRiskSignals.js';
@@ -152,7 +154,7 @@ function mergeRelatedWork(jiraItems, graphItems, markPartial) {
 }
 
 /** Coordinates the Phase 1 repositories into one issue-view briefing. */
-export async function buildIssueBriefing({ issueContext, repositories, generatedAt, siteId } = {}) {
+export async function buildIssueBriefing({ issueContext, repositories, generatedAt, siteId, narrativeProviders } = {}) {
   const context = normalizeIssueContext(issueContext);
   if (!repositories?.issueRepository || typeof repositories.issueRepository.getForIssue !== 'function') {
     const error = new Error('The Jira issue repository is unavailable.');
@@ -275,6 +277,31 @@ export async function buildIssueBriefing({ issueContext, repositories, generated
     };
   });
 
+  const executiveBrief = generateExecutiveBrief({
+    issueContext: resultIssueContext,
+    relatedWork,
+    historicalDecisions,
+    risks,
+    recommendations,
+  });
+
+  // The narrative is derived from outputs that already exist. It is strictly
+  // additive: the resolver tries the configured providers (for example the Forge
+  // LLM) and always keeps the deterministic generator as its fallback, so the
+  // briefing is returned without a narrative only if every provider fails. The
+  // panel — and the Executive Brief above it — keep rendering either way.
+  const executiveNarrative = await resolveExecutiveNarrative({
+    providers: narrativeProviders,
+    request: {
+      issueContext: resultIssueContext,
+      executiveBrief,
+      risks,
+      relatedWork,
+      historicalDecisions,
+      recommendations,
+    },
+  });
+
   const evidenceById = new Map();
   const addEvidence = (item) => {
     const reference = boundedEvidence(item, markPartial);
@@ -330,5 +357,7 @@ export async function buildIssueBriefing({ issueContext, repositories, generated
     coverage,
     generatedAt: boundedGeneratedAt,
     isMockData: false,
+    executiveBrief,
+    executiveNarrative,
   });
 }

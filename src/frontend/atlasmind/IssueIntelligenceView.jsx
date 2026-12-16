@@ -2,6 +2,8 @@ import React from 'react';
 import { Button, Heading, Label, Lozenge, SectionMessage, Spinner, Stack, Strong, Text, TextArea, Textfield } from '@forge/react';
 import { useState } from 'react';
 import { BriefingSection } from './BriefingSection.jsx';
+import { ExecutiveBriefPanel } from './ExecutiveBriefPanel.jsx';
+import { ExecutiveNarrativePanel } from './ExecutiveNarrativePanel.jsx';
 import { useIssueIntelligence } from './use-issue-intelligence.js';
 
 const SECTION_EMPTY_MESSAGES = {
@@ -79,6 +81,9 @@ export function IssueIntelligenceView({ compact = false }) {
 
   return (
     <Stack space="space.200">
+      <ExecutiveBriefPanel brief={briefing.executiveBrief} />
+      <ExecutiveNarrativePanel narrative={briefing.executiveNarrative} />
+
       <Stack space="space.050">
         <Heading size="medium">AtlasMind</Heading>
         <Text>Organizational intelligence for {issueKey || briefing.issueContext.issueKey}</Text>

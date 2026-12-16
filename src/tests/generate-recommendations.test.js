@@ -33,12 +33,12 @@ test('ignores risk fixtures without a recognised category', () => {
   assert.deepEqual(generateRecommendations({ risks: [{ id: 'RISK-IAM-APPROVAL', title: 'IAM approvals delayed launch' }] }), []);
 });
 
-test('orders recommendations by the required priority: blocked, overdue, missing due date, dependency, decision gap', () => {
+test('orders recommendations by the required priority: blocked, overdue, dependency, requirements, decision gap', () => {
   const recommendations = generateRecommendations({
     risks: [
+      risk('requirements', { severity: 'MEDIUM' }),
       risk('decision-gap', { severity: 'MEDIUM' }),
       risk('dependency'),
-      risk('missing-due-date', { severity: 'LOW' }),
       risk('overdue'),
       risk('blocked-work'),
     ],
@@ -47,10 +47,68 @@ test('orders recommendations by the required priority: blocked, overdue, missing
   assert.deepEqual(recommendations.map((recommendation) => recommendation.id), [
     'rec-unblock-dependent-work',
     'rec-recover-overdue-work',
-    'rec-set-due-date',
     'rec-resolve-linked-dependencies',
+    'rec-clarify-requirements',
     'rec-close-decision-gap',
   ]);
+});
+
+test('a missing due date is the lowest-priority tier and is dropped first when the budget is full', () => {
+  const recommendations = generateRecommendations({
+    risks: [
+      risk('missing-due-date', { severity: 'LOW' }),
+      risk('decision-gap', { severity: 'MEDIUM' }),
+      risk('requirements', { severity: 'MEDIUM' }),
+      risk('dependency'),
+      risk('overdue'),
+      risk('blocked-work'),
+    ],
+  });
+
+  // Six tiers compete for a five-slot budget; the missing due date ranks last
+  // and is the one signal that does not make the cut.
+  assert.deepEqual(recommendations.map((recommendation) => recommendation.id), [
+    'rec-unblock-dependent-work',
+    'rec-recover-overdue-work',
+    'rec-resolve-linked-dependencies',
+    'rec-clarify-requirements',
+    'rec-close-decision-gap',
+  ]);
+  assert.equal(recommendations.length, BRIEFING_LIMITS.recommendations);
+});
+
+test('a LOW missing due date never outranks a MEDIUM requirements gap (ATM-2 case)', () => {
+  const recommendations = generateRecommendations({
+    risks: [
+      risk('missing-due-date', { severity: 'LOW', rationale: 'No due date is set.' }),
+      risk('requirements', { severity: 'MEDIUM', rationale: 'The description is too thin to plan.' }),
+    ],
+  });
+
+  assert.deepEqual(recommendations.map((recommendation) => recommendation.id), [
+    'rec-clarify-requirements',
+    'rec-set-due-date',
+  ]);
+  assert.equal(recommendations[0].priority, 'medium');
+  assert.equal(recommendations[1].priority, 'low');
+});
+
+test('keeps the six-tier priority ordering even when severities are inverted', () => {
+  // Severity labels a recommendation but must never reorder categories: a
+  // LOW-severity dependency still outranks a HIGH-severity missing due date.
+  const recommendations = generateRecommendations({
+    risks: [
+      risk('missing-due-date', { severity: 'HIGH' }),
+      risk('dependency', { severity: 'LOW' }),
+    ],
+  });
+
+  assert.deepEqual(recommendations.map((recommendation) => recommendation.id), [
+    'rec-resolve-linked-dependencies',
+    'rec-set-due-date',
+  ]);
+  assert.equal(recommendations[0].priority, 'low');
+  assert.equal(recommendations[1].priority, 'high');
 });
 
 test('blocked work produces an evidence-backed unblock recommendation', () => {
